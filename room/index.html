@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phòng Giường Tròn</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050506; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 12px; top: 12px; color: #f3e6c8; font: 12px/1.6 system-ui, sans-serif;
+         background: rgba(10,10,14,.6); padding: 10px 14px; border-radius: 10px; user-select: none; max-width: 300px; }
+  #hud b { font-size: 13px; color: #ffd27a; }
+  button { margin: 6px 6px 0 0; background: #c9a24a; color: #111; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>Phòng giường tròn — three.js</b><br>
+  Kéo chuột: xoay · Cuộn: zoom · Chuột phải: di chuyển<br>
+  <button id="cam">📷 Góc ảnh gốc</button><button id="lamps">🦋 Tắt đèn bướm</button>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ================= Setup =================
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050506);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.05, 60);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 1;
+controls.maxDistance = 9;
+function photoView() {
+  camera.position.set(-2.0, 2.05, 4.0);
+  controls.target.set(0.5, 0.7, -1.0);
+  controls.update();
+}
+photoView();
+
+// ================= Canvas texture helpers =================
+const rand = (a, b) => a + Math.random() * (b - a);
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+// Đá marble đen vân trắng
+const marbleTex = canvasTex(1024, 1024, (g, w, h) => {
+  g.fillStyle = '#08080a'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 14; i++) {
+    const x = rand(0, w), y = rand(0, h), r = rand(100, 300);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(60,60,70,0.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 55; i++) {
+    let x = rand(0, w), y = rand(0, h), a = rand(0, Math.PI * 2);
+    g.strokeStyle = `rgba(225,225,235,${rand(0.08, 0.5)})`;
+    g.lineWidth = rand(0.4, 2.2);
+    g.beginPath(); g.moveTo(x, y);
+    for (let j = 0; j < 40; j++) {
+      a += rand(-0.45, 0.45); x += Math.cos(a) * 12; y += Math.sin(a) * 12;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // khe gạch
+  g.strokeStyle = 'rgba(0,0,0,0.9)'; g.lineWidth = 3;
+  g.strokeRect(0, 0, w, h);
+});
+
+// Đá ốp cột (vàng nâu, vân ngang)
+const stoneTex = canvasTex(512, 1024, (g, w, h) => {
+  g.fillStyle = '#6e5b42'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 2) {
+    const v = Math.sin(y * 0.05) * 18 + rand(-14, 14);
+    g.fillStyle = `rgba(${v > 0 ? '255,230,190' : '20,12,5'},${Math.abs(v) / 120})`;
+    g.fillRect(0, y, w, 2);
+  }
+  for (let i = 0; i < 4000; i++) {
+    g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,240,210'},${rand(0.05, 0.2)})`;
+    g.fillRect(rand(0, w), rand(0, h), rand(1, 6), rand(1, 3));
+  }
+});
+
+// Mặt nạ lỗ đục của thành giường (trắng = kim loại, đen = lỗ)
+const perfTex = canvasTex(512, 256, (g, w, h) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  const cell = 64;
+  for (let cy = 0; cy < h / cell; cy++) for (let cx = 0; cx < w / cell; cx++) {
+    const x = cx * cell + cell / 2, y = cy * cell + cell / 2;
+    g.fillStyle = '#000';
+    if ((cx + cy) % 2 === 0) {
+      // tròn có chữ thập
+      g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff';
+      g.fillRect(x - 17, y - 3, 34, 6); g.fillRect(x - 3, y - 17, 6, 34);
+    } else {
+      // hoa ba cánh (fleur)
+      g.beginPath(); g.ellipse(x, y - 9, 6, 11, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(x - 10, y + 2, 9, 5, -0.5, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(x + 10, y + 2, 9, 5, 0.5, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(x - 4, y + 4); g.lineTo(x + 4, y + 4); g.lineTo(x, y + 16); g.fill();
+    }
+  }
+}, false);
+
+// Lưới kim cương cho tường gương
+const diamondTex = canvasTex(512, 512, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(210,215,225,0.55)'; g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(w / 2, 0); g.lineTo(w, h / 2); g.lineTo(w / 2, h); g.lineTo(0, h / 2); g.closePath();
+  g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 2;
+  g.stroke();
+});
+
+// Cánh bướm
+const wingTex = canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createRadialGradient(0, h / 2, 10, 0, h / 2, w);
+  gr.addColorStop(0, '#fff6dc'); gr.addColorStop(0.45, '#ffc766');
+  gr.addColorStop(0.75, '#ff9a5a'); gr.addColorStop(0.9, '#8fd8ff'); gr.addColorStop(1, '#d9a2ff');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(110,70,20,0.7)'; g.lineWidth = 2;
+  for (let i = 0; i < 9; i++) {
+    const a = -1.2 + i * 0.3;
+    g.beginPath(); g.moveTo(0, h / 2);
+    g.quadraticCurveTo(w * 0.4, h / 2 + Math.sin(a) * h * 0.3, w, h / 2 + Math.sin(a) * h * 0.8);
+    g.stroke();
+  }
+});
+
+// Gương tròn LED (hoa văn đường tròn)
+const ledMirrorTex = canvasTex(512, 512, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 1.6;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    g.beginPath(); g.arc(w / 2 + Math.cos(a) * 80, h / 2 + Math.sin(a) * 80, 150, 0, Math.PI * 2); g.stroke();
+  }
+  g.lineWidth = 6; g.beginPath(); g.arc(w / 2, h / 2, 246, 0, Math.PI * 2); g.stroke();
+});
+
+// Màn hình TV
+const tvTex = canvasTex(512, 288, (g, w, h) => {
+  g.fillStyle = '#0a0f2a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(220,230,255,0.85)';
+  for (let i = 0; i < 9; i++) g.fillRect(60, 50 + i * 22, rand(160, 380), 6);
+  const gr = g.createLinearGradient(0, h - 50, w, h);
+  gr.addColorStop(0, '#7a2cff'); gr.addColorStop(1, '#ff4fa3');
+  g.fillStyle = gr; g.fillRect(0, h - 30, w, 30);
+});
+
+// ================= Materials =================
+const M = {
+  gold: new THREE.MeshStandardMaterial({ color: 0xd4a640, metalness: 0.9, roughness: 0.32, emissive: 0x3a2604,
+    alphaMap: perfTex, alphaTest: 0.5, side: THREE.DoubleSide }),
+  black: new THREE.MeshStandardMaterial({ color: 0x0c0c0e, metalness: 0.7, roughness: 0.3 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xece6da, roughness: 0.75 }),
+  green: new THREE.MeshPhysicalMaterial({ color: 0x0d5a2a, roughness: 0.55, sheen: 1, sheenColor: 0x3fa060, sheenRoughness: 0.4 }),
+  stripe: new THREE.MeshStandardMaterial({ color: 0xa47d3e, metalness: 0.35, roughness: 0.4 }),
+  leather: new THREE.MeshPhysicalMaterial({ color: 0x5a8a2c, roughness: 0.42, clearcoat: 0.4, clearcoatRoughness: 0.5 }),
+  tubGreen: new THREE.MeshPhysicalMaterial({ color: 0x2f8a2a, roughness: 0.15, clearcoat: 1 }),
+  porcelain: new THREE.MeshPhysicalMaterial({ color: 0xf6f6f2, roughness: 0.12, clearcoat: 1, side: THREE.DoubleSide }),
+  brass: new THREE.MeshStandardMaterial({ color: 0xc9962e, metalness: 1, roughness: 0.25 }),
+  cream: new THREE.MeshStandardMaterial({ color: 0xe9dfc8, roughness: 0.9 }),
+  stone: new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneTex, bumpScale: 2, roughness: 0.85 }),
+  darkWall: new THREE.MeshStandardMaterial({ map: marbleTex, color: 0x9a9a9a, roughness: 0.35 }),
+  ceiling: new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.9 }),
+  frame: new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.6, roughness: 0.4 }),
+  desk: new THREE.MeshStandardMaterial({ color: 0x8c8c7c, roughness: 0.55 }),
+  curtain: new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.95, side: THREE.DoubleSide }),
+  led: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.8, 2.4) }),
+};
+M.gold.userData.env = 0.9;
+M.brass.userData.env = 0.9;
+
+function add(geo, mat, x = 0, y = 0, z = 0, parent = scene, opts = {}) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = opts.cast ?? false;
+  m.receiveShadow = opts.receive ?? true;
+  parent.add(m);
+  return m;
+}
+
+// ================= Room shell =================
+const RX0 = -3.1, RX1 = 3.2, RZ0 = -3.0, RZ1 = 4.0, RH = 3.0;
+
+// Sàn: gương phản chiếu + lớp marble bán trong suốt
+const floorW = RX1 - RX0, floorD = RZ1 - RZ0;
+const floorMirror = new Reflector(new THREE.PlaneGeometry(floorW, floorD), {
+  textureWidth: 1024, textureHeight: 1024, color: 0x6a6a6a, clipBias: 0.003,
+});
+floorMirror.rotation.x = -Math.PI / 2;
+floorMirror.position.set((RX0 + RX1) / 2, 0, (RZ0 + RZ1) / 2);
+scene.add(floorMirror);
+
+const floorTex = marbleTex.clone();
+floorTex.repeat.set(floorW / 1.2, floorD / 1.2);
+floorTex.needsUpdate = true;
+const floor = add(new THREE.PlaneGeometry(floorW, floorD),
+  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.25, transparent: true, opacity: 0.86 }),
+  (RX0 + RX1) / 2, 0.002, (RZ0 + RZ1) / 2);
+floor.rotation.x = -Math.PI / 2;
+
+// Trần
+const ceil = add(new THREE.PlaneGeometry(floorW, floorD), M.ceiling, (RX0 + RX1) / 2, RH, (RZ0 + RZ1) / 2);
+ceil.rotation.x = Math.PI / 2;
+
+// Tường sau: phần kem bên trái
+add(new THREE.BoxGeometry(1.5, RH, 0.1), M.cream, RX0 + 0.75, RH / 2, RZ0 - 0.05);
+// Máy lạnh
+const ac = new THREE.Group(); scene.add(ac);
+add(new THREE.BoxGeometry(0.95, 0.3, 0.22), new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.4 }), 0, 0, 0, ac);
+add(new THREE.BoxGeometry(0.85, 0.02, 0.05), new THREE.MeshStandardMaterial({ color: 0x9a9a9a }), 0, -0.12, 0.1, ac);
+ac.position.set(RX0 + 0.8, 2.6, RZ0 + 0.12);
+
+// Cột đá với gương tròn LED
+const COLX = -1.1;
+add(new THREE.BoxGeometry(0.95, RH, 0.32), M.stone, COLX, RH / 2, RZ0 + 0.16);
+const ledMirror = new THREE.Group(); scene.add(ledMirror);
+add(new THREE.CircleGeometry(0.3, 64), new THREE.MeshStandardMaterial({ color: 0x2a2a2a, metalness: 1, roughness: 0.08 }), 0, 0, 0, ledMirror);
+add(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ map: ledMirrorTex, transparent: true, color: new THREE.Color(2.2, 2.1, 1.9), depthWrite: false }), 0, 0, 0.003, ledMirror);
+ledMirror.position.set(COLX, 1.55, RZ0 + 0.33);
+const mirrorGlow = new THREE.PointLight(0xfff1d6, 1.2, 1.6, 2);
+mirrorGlow.position.set(COLX, 1.55, RZ0 + 0.55);
+scene.add(mirrorGlow);
+
+// Bàn trang điểm
+const desk = new THREE.Group(); scene.add(desk);
+add(new THREE.BoxGeometry(1.1, 0.05, 0.48), M.desk, 0, 0.78, 0, desk, { cast: true });
+add(new THREE.BoxGeometry(1.06, 0.18, 0.45), M.desk, 0, 0.66, 0, desk);
+add(new THREE.BoxGeometry(0.5, 0.01, 0.01), M.brass, 0, 0.66, 0.23, desk);
+[[-0.25, 0x2a6fbf, 0.16], [-0.12, 0x6b3a7a, 0.2], [0.02, 0xc9a34a, 0.14], [0.3, 0xddd2bb, 0.05]].forEach(([x, c, h]) => {
+  add(new THREE.CylinderGeometry(0.03, 0.035, h, 16), new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.1, transmission: 0, clearcoat: 1 }), x, 0.805 + h / 2, -0.08, desk, { cast: true });
+});
+desk.position.set(-1.75, 0, RZ0 + 0.4);
+
+// Tường gương kim cương (phía sau giường)
+const mirrorX0 = COLX + 0.475, mirrorW = RX1 - mirrorX0;
+const backMirror = new Reflector(new THREE.PlaneGeometry(mirrorW, RH), {
+  textureWidth: 1024, textureHeight: 1024, color: 0x5c5c5c, clipBias: 0.003,
+});
+backMirror.position.set(mirrorX0 + mirrorW / 2, RH / 2, RZ0 + 0.01);
+scene.add(backMirror);
+const dTex = diamondTex.clone(); dTex.repeat.set(mirrorW / 0.8, RH / 0.8); dTex.needsUpdate = true;
+add(new THREE.PlaneGeometry(mirrorW, RH), new THREE.MeshBasicMaterial({ map: dTex, transparent: true, depthWrite: false }),
+  mirrorX0 + mirrorW / 2, RH / 2, RZ0 + 0.015);
+
+// Tường phải: marble tối + LED dọc + TV + công tắc
+const rwTex = marbleTex.clone(); rwTex.repeat.set(floorD / 1.4, RH / 1.4); rwTex.needsUpdate = true;
+const rightWall = add(new THREE.PlaneGeometry(floorD, RH),
+  new THREE.MeshStandardMaterial({ map: rwTex, color: 0xaaaaaa, roughness: 0.3 }), RX1, RH / 2, (RZ0 + RZ1) / 2);
+rightWall.rotation.y = -Math.PI / 2;
+const tv = add(new THREE.PlaneGeometry(0.95, 0.54), new THREE.MeshBasicMaterial({ map: tvTex, color: new THREE.Color(0.8, 0.8, 0.8) }), RX1 - 0.03, 1.95, -1.9);
+tv.rotation.y = -Math.PI / 2;
+add(new THREE.BoxGeometry(0.03, 0.6, 1.01), M.black, RX1 - 0.01, 1.95, -1.9);
+add(new THREE.BoxGeometry(0.02, 0.12, 0.12), new THREE.MeshStandardMaterial({ color: 0xe0d6c0 }), RX1 - 0.01, 1.2, 0.7);
+
+// Dải LED dọc
+[[mirrorX0 + 0.02, RZ0 + 0.04, 'z'], [1.95, RZ0 + 0.04, 'z'], [RX1 - 0.03, -0.25, 'x'], [RX1 - 0.03, 1.2, 'x']].forEach(([x, z]) => {
+  add(new THREE.BoxGeometry(0.03, RH, 0.03), M.led, x, RH / 2, z);
+});
+
+// Tường trái: cửa kính lùa ra ban công
+const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x1a2a22, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.22 });
+const doorZ0 = -2.1, doorZ1 = 1.6;
+const nPanels = 3, pw = (doorZ1 - doorZ0) / nPanels;
+for (let i = 0; i < nPanels; i++) {
+  const zc = doorZ0 + pw * (i + 0.5);
+  const g = add(new THREE.PlaneGeometry(pw, 2.6), glassMat, RX0, 1.3, zc);
+  g.rotation.y = Math.PI / 2;
+  add(new THREE.BoxGeometry(0.06, 2.65, 0.05), M.frame, RX0, 1.32, doorZ0 + pw * i);
+}
+add(new THREE.BoxGeometry(0.06, 2.65, 0.05), M.frame, RX0, 1.32, doorZ1);
+add(new THREE.BoxGeometry(0.08, 0.06, doorZ1 - doorZ0), M.frame, RX0, 2.63, (doorZ0 + doorZ1) / 2);
+add(new THREE.BoxGeometry(0.08, 0.04, doorZ1 - doorZ0), M.frame, RX0, 0.02, (doorZ0 + doorZ1) / 2);
+add(new THREE.BoxGeometry(0.1, RH - 2.66, doorZ1 - doorZ0 + 0.1), M.cream, RX0 - 0.03, (RH + 2.66) / 2, (doorZ0 + doorZ1) / 2);
+add(new THREE.BoxGeometry(0.1, RH, RZ1 - doorZ1), M.cream, RX0 - 0.03, RH / 2, (doorZ1 + RZ1) / 2);
+add(new THREE.BoxGeometry(0.1, RH, doorZ0 - RZ0), M.cream, RX0 - 0.03, RH / 2, (RZ0 + doorZ0) / 2);
+// biển dán trên kính
+add(new THREE.PlaneGeometry(0.28, 0.08), new THREE.MeshBasicMaterial({ color: 0xe6c020, side: THREE.DoubleSide }), RX0 + 0.01, 1.35, 0.2).rotation.y = Math.PI / 2;
+
+// Rèm cửa
+function curtain(z0, z1, x) {
+  const geo = new THREE.PlaneGeometry(z1 - z0, RH - 0.1, 60, 1);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 28) * 0.035);
+  geo.computeVertexNormals();
+  const m = add(geo, M.curtain, x, (RH - 0.1) / 2, (z0 + z1) / 2, scene, { cast: true });
+  m.rotation.y = Math.PI / 2;
+}
+curtain(RZ0 + 0.05, doorZ0 + 0.25, RX0 + 0.12);
+curtain(doorZ1 - 0.2, doorZ1 + 0.45, RX0 + 0.12);
+
+// Ban công bên ngoài
+const outside = new THREE.Group(); scene.add(outside);
+add(new THREE.PlaneGeometry(4, 8), new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.8 }), -5.1, -0.01, 0.5, outside).rotation.x = -Math.PI / 2;
+add(new THREE.PlaneGeometry(8, 7), new THREE.MeshStandardMaterial({ color: 0x8e949a, roughness: 0.9 }), -7, 3, 0.5, outside).rotation.y = Math.PI / 2;
+const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f4a22, roughness: 0.8, flatShading: true });
+const potMat = new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 });
+for (let i = 0; i < 6; i++) {
+  const z = -2.6 + i * 1.0, x = -5.6;
+  add(new THREE.BoxGeometry(0.7, 0.6, 0.9), potMat, x, 0.3, z, outside);
+  for (let k = 0; k < 6; k++) {
+    add(new THREE.IcosahedronGeometry(rand(0.25, 0.45), 0), leafMat, x + rand(-0.3, 0.3), rand(0.8, 2.2), z + rand(-0.4, 0.4), outside);
+  }
+}
+const chair = new THREE.Group(); outside.add(chair);
+add(new THREE.BoxGeometry(0.45, 0.04, 0.45), M.frame, 0, 0.45, 0, chair);
+add(new THREE.BoxGeometry(0.04, 0.5, 0.45), M.frame, -0.22, 0.7, 0, chair);
+[[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]].forEach(([a, b]) => add(new THREE.CylinderGeometry(0.015, 0.015, 0.45), M.frame, a, 0.225, b, chair));
+chair.position.set(-4.0, 0, -1.4);
+const outLight = new THREE.PointLight(0xbfe0c0, 6, 6, 2);
+outLight.position.set(-5, 2.5, 0); scene.add(outLight);
+
+// ================= Giường tròn =================
+const bed = new THREE.Group(); scene.add(bed);
+bed.position.set(0.55, 0, -0.75);
+bed.rotation.y = 0.15;
+const BR = 1.3; // bán kính nệm
+
+add(new THREE.CylinderGeometry(BR + 0.05, BR + 0.12, 0.1, 64), M.black, 0, 0.05, 0, bed);
+add(new THREE.CylinderGeometry(BR + 0.02, BR + 0.02, 0.27, 64), M.white, 0, 0.235, 0, bed, { cast: true });
+const mattress = add(new THREE.CylinderGeometry(BR, BR, 0.26, 64), M.white, 0, 0.5, 0, bed, { cast: true });
+
+// Chăn xanh (phủ phần trước nệm)
+const cut = 0.45; // ranh giới chăn ở phía sau (z = -cut)
+const cutA = Math.asin(cut / (BR + 0.02));
+const blShape = new THREE.Shape();
+const half = Math.sqrt((BR + 0.02) ** 2 - cut * cut);
+blShape.moveTo(-half, cut);
+blShape.lineTo(half, cut);
+blShape.absarc(0, 0, BR + 0.02, cutA, Math.PI - cutA, true);
+const blanket = add(new THREE.ExtrudeGeometry(blShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 3, curveSegments: 64 }),
+  M.green, 0, 0.6, 0, bed, { cast: true });
+blanket.rotation.x = -Math.PI / 2;
+const phi = Math.acos(-cut / (BR + 0.05));
+add(new THREE.CylinderGeometry(BR + 0.05, BR + 0.06, 0.24, 64, 1, true, -phi, 2 * phi),
+  new THREE.MeshPhysicalMaterial({ color: 0x0d5a2a, roughness: 0.55, sheen: 1, sheenColor: 0x3fa060, side: THREE.DoubleSide }),
+  0, 0.55, 0, bed);
+// Dải vàng
+[0.05, 0.62].forEach(z => {
+  const L = 2 * Math.sqrt((BR + 0.02) ** 2 - z * z);
+  add(new THREE.BoxGeometry(L + 0.02, 0.012, 0.13), M.stripe, 0, 0.672, z, bed);
+  [-1, 1].forEach(s => add(new THREE.BoxGeometry(0.012, 0.24, 0.13), M.stripe, s * (L / 2 + 0.06), 0.55, z, bed));
+});
+// Phần nệm trắng phía sau (vẫn thấy qua phần không có chăn) — đã có sẵn từ mattress
+
+// Gối
+function pillowGeo(w, h, t) {
+  const g = new THREE.BoxGeometry(w, h, t, 14, 10, 4);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) / (w / 2), y = p.getY(i) / (h / 2);
+    const k = Math.sqrt(Math.max(0, (1 - x * x * 0.85) * (1 - y * y * 0.85)));
+    p.setZ(i, p.getZ(i) * (0.25 + k * 0.95));
+    p.setX(i, p.getX(i) * (1 - 0.04 * y * y));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const emblemTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#0f5a2c'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#d6b05a'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(80, 120); g.quadraticCurveTo(128, 150, 176, 120); g.stroke();
+  g.beginPath(); g.moveTo(128, 145); g.lineTo(128, 80); g.stroke();
+  g.beginPath(); g.moveTo(100, 100); g.quadraticCurveTo(128, 70, 156, 100); g.stroke();
+  g.fillStyle = '#d6b05a'; g.fillRect(84, 170, 88, 5);
+});
+const pillowEmblem = new THREE.MeshPhysicalMaterial({ map: emblemTex, roughness: 0.55, sheen: 1, sheenColor: 0x3fa060 });
+[
+  [-0.48, 0.86, -0.82, 0.3, M.green, 0.62],
+  [0.48, 0.86, -0.82, -0.3, M.green, 0.62],
+  [0.02, 0.86, -0.92, 0, M.green, 0.62],
+  [0.02, 0.8, -0.6, 0, [M.green, M.green, M.green, M.green, pillowEmblem, M.green], 0.5],
+].forEach(([x, y, z, ry, mat, w]) => {
+  const p = add(pillowGeo(w, w * 0.68, 0.18), mat, x, y, z, bed, { cast: true });
+  p.rotation.set(-0.38, ry, 0);
+});
+
+// Thành giường vàng đục lỗ hình vòng nghiêng
+const HR = 1.55, Y0 = 0.1;
+const hAt = th => 1.25 - 0.68 * Math.cos(th); // trước thấp (0.62), sau cao (1.82)
+function ringWallGeo(R) {
+  const segs = 160, rows = 28;
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const th = (i / segs) * Math.PI * 2;
+    for (let j = 0; j <= rows; j++) {
+      const y = Y0 + (hAt(th) - Y0) * (j / rows);
+      pos.push(R * Math.sin(th), y, R * Math.cos(th));
+      uv.push((i / segs) * 10, y / 0.48);
+    }
+  }
+  for (let i = 0; i < segs; i++) for (let j = 0; j < rows; j++) {
+    const a = i * (rows + 1) + j, b = a + rows + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+const headboard = add(ringWallGeo(HR), M.gold, 0, 0, 0, bed, { cast: true });
+// Lớp hắt sáng phía sau lỗ đục
+add(ringWallGeo(HR + 0.035), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.52, 0.2), side: THREE.BackSide }), 0, 0, 0, bed);
+
+// Viền ống đen
+function rimCurve(f) {
+  const pts = [];
+  for (let i = 0; i < 96; i++) {
+    const th = (i / 96) * Math.PI * 2;
+    pts.push(new THREE.Vector3(HR * Math.sin(th), Y0 + (hAt(th) - Y0) * f, HR * Math.cos(th)));
+  }
+  return new THREE.CatmullRomCurve3(pts, true);
+}
+[[0, 0.02], [0.36, 0.013], [0.68, 0.013], [1, 0.03]].forEach(([f, r]) => {
+  add(new THREE.TubeGeometry(rimCurve(f), 200, r, 8, true), M.black, 0, 0, 0, bed, { cast: true });
+});
+for (let i = 0; i < 16; i++) {
+  const th = (i / 16) * Math.PI * 2;
+  const h = hAt(th) - Y0;
+  add(new THREE.CylinderGeometry(0.012, 0.012, h, 6), M.black, HR * Math.sin(th) * 1.004, Y0 + h / 2, HR * Math.cos(th) * 1.004, bed);
+}
+
+// ================= Ghế tình yêu (chaise cong chữ S) =================
+const chaise = new THREE.Group(); scene.add(chaise);
+const cs = new THREE.Shape();
+cs.moveTo(-0.95, 0.12);
+cs.lineTo(-0.95, 0.45);
+cs.splineThru([
+  new THREE.Vector2(-0.88, 0.66), new THREE.Vector2(-0.72, 0.8), new THREE.Vector2(-0.5, 0.74),
+  new THREE.Vector2(-0.22, 0.5), new THREE.Vector2(0.1, 0.38), new THREE.Vector2(0.45, 0.44),
+  new THREE.Vector2(0.75, 0.6), new THREE.Vector2(0.92, 0.55), new THREE.Vector2(0.97, 0.4),
+]);
+cs.lineTo(0.97, 0.12);
+cs.lineTo(-0.95, 0.12);
+const chGeo = new THREE.ExtrudeGeometry(cs, { depth: 0.5, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.06, bevelSegments: 6, curveSegments: 64 });
+chGeo.translate(0, 0, -0.25);
+add(chGeo, M.leather, 0, 0, 0, chaise, { cast: true });
+add(new THREE.BoxGeometry(1.5, 0.12, 0.42), M.black, 0, 0.06, 0, chaise, { cast: true });
+// đinh tán dọc mép
+for (let i = 0; i <= 40; i++) {
+  const p = cs.getPoint(0.06 + (i / 40) * 0.6);
+  if (p.y < 0.3) continue;
+  [0.325, -0.325].forEach(z => add(new THREE.SphereGeometry(0.007, 6, 4), M.brass, p.x * 0.93, p.y - 0.06, z, chaise));
+}
+chaise.position.set(-0.55, 0, 1.85); chaise.scale.setScalar(0.92);
+chaise.rotation.y = -0.32;
+
+// ================= Bồn tắm chân sư tử =================
+const tub = new THREE.Group(); scene.add(tub);
+const outerPts = [[0, 0.22], [0.42, 0.23], [0.58, 0.3], [0.66, 0.45], [0.7, 0.62]].map(([r, y]) => new THREE.Vector2(r, y));
+const innerPts = [[0, 0.3], [0.4, 0.31], [0.55, 0.38], [0.62, 0.5], [0.66, 0.62]].map(([r, y]) => new THREE.Vector2(r, y));
+add(new THREE.LatheGeometry(outerPts, 64), M.tubGreen, 0, 0, 0, tub, { cast: true }).scale.set(1.65, 1, 1);
+add(new THREE.LatheGeometry(innerPts, 64), M.porcelain, 0, 0, 0, tub).scale.set(1.65, 1, 1);
+const rim = add(new THREE.TorusGeometry(0.68, 0.03, 10, 64), M.porcelain, 0, 0.625, 0, tub);
+rim.rotation.x = Math.PI / 2; rim.scale.set(1.65, 1, 1);
+[[-0.75, -0.3], [0.75, -0.3], [-0.75, 0.3], [0.75, 0.3]].forEach(([x, z]) => {
+  const foot = add(new THREE.CylinderGeometry(0.05, 0.03, 0.24, 10), M.brass, x, 0.12, z, tub, { cast: true });
+  add(new THREE.SphereGeometry(0.05, 12, 8), M.brass, x, 0.02, z, tub);
+});
+tub.position.set(-2.5, 0, 2.3);
+tub.rotation.y = 0.55;
+
+// ================= Đèn bướm =================
+const wingShape = new THREE.Shape();
+wingShape.moveTo(0, 0);
+wingShape.bezierCurveTo(0.03, 0.14, 0.2, 0.2, 0.24, 0.1);
+wingShape.bezierCurveTo(0.26, 0.03, 0.15, 0.0, 0.11, -0.01);
+wingShape.bezierCurveTo(0.18, -0.05, 0.15, -0.16, 0.07, -0.14);
+wingShape.bezierCurveTo(0.02, -0.12, 0, -0.06, 0, 0);
+const wingGeo = new THREE.ShapeGeometry(wingShape, 20);
+wingGeo.computeBoundingBox();
+{
+  const bb = wingGeo.boundingBox, uvA = wingGeo.attributes.uv, p = wingGeo.attributes.position;
+  for (let i = 0; i < p.count; i++)
+    uvA.setXY(i, (p.getX(i) - bb.min.x) / (bb.max.x - bb.min.x), (p.getY(i) - bb.min.y) / (bb.max.y - bb.min.y));
+}
+const wingMat = new THREE.MeshBasicMaterial({ map: wingTex, side: THREE.DoubleSide, color: new THREE.Color(1.3, 1.15, 0.95) });
+const wireMat = new THREE.LineBasicMaterial({ color: 0x777777, transparent: true, opacity: 0.6 });
+const butterflyLights = [];
+
+function butterfly(x, y, z, ry, hanging = true, withLight = false) {
+  const b = new THREE.Group();
+  const wr = new THREE.Mesh(wingGeo, wingMat); wr.rotation.y = -0.65;
+  const wl = new THREE.Mesh(wingGeo, wingMat); wl.scale.x = -1; wl.rotation.y = 0.65;
+  b.add(wr, wl);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.16, 4, 8), M.brass);
+  body.rotation.z = 0.15;
+  b.add(body);
+  b.position.set(x, y, z);
+  b.rotation.set(0.25, ry, 0);
+  b.scale.setScalar(1.15);
+  scene.add(b);
+  if (hanging) {
+    const wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y + 0.1, z), new THREE.Vector3(x, RH, z)]), wireMat);
+    scene.add(wire);
+  }
+  if (withLight) {
+    const l = new THREE.PointLight(0xffc77a, 2.2, 3.2, 2);
+    l.position.set(x, y - 0.05, z + 0.05);
+    scene.add(l);
+    butterflyLights.push(l);
+  }
+  return b;
+}
+butterfly(-0.35, 2.05, -1.75, 0.4, true, true);
+butterfly(0.15, 2.2, -2.25, 0.2);
+butterfly(-0.45, 1.55, -1.45, 0.5);
+butterfly(0.35, 1.75, -1.95, 0.1, true, true);
+butterfly(-1.75, 2.35, -1.1, 0.6);
+// Đèn tường bên phải
+butterfly(RX1 - 0.18, 2.15, -0.3, -1.2, false, true);
+butterfly(RX1 - 0.18, 1.55, 0.25, -1.3, false);
+add(new THREE.CylinderGeometry(0.01, 0.01, 0.15), M.brass, RX1 - 0.08, 2.15, -0.3).rotation.z = Math.PI / 2;
+add(new THREE.CylinderGeometry(0.01, 0.01, 0.15), M.brass, RX1 - 0.08, 1.55, 0.25).rotation.z = Math.PI / 2;
+
+// ================= Ánh sáng =================
+scene.add(new THREE.HemisphereLight(0xffe3b8, 0x0a0a0a, 0.35));
+
+const spot = new THREE.SpotLight(0xffe2b0, 14, 7, 0.62, 0.7, 2);
+spot.position.set(0.3, RH - 0.05, 0.4);
+spot.target.position.set(0.55, 0.5, -0.8);
+spot.castShadow = true;
+spot.shadow.mapSize.set(1024, 1024);
+spot.shadow.bias = -0.0005;
+scene.add(spot, spot.target);
+
+// Ánh sáng vàng bên trong vòng thành giường
+const inner = new THREE.PointLight(0xffc35a, 3, 2.6, 2);
+inner.position.set(0.55, 1.1, -1.35);
+scene.add(inner);
+const fill = new THREE.PointLight(0xfff0d8, 3, 5, 2);
+fill.position.set(-1.6, 2.4, 2.4);
+scene.add(fill);
+
+// envMapIntensity: tối hết trừ kim loại
+scene.traverse(o => {
+  if (o.isMesh && o.material && 'envMapIntensity' in o.material && o.material !== floorMirror.material && o.material !== backMirror.material) {
+    o.material.envMapIntensity = o.material.userData.env ?? 0.18;
+  }
+});
+
+// ================= Post-processing =================
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.4, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ================= UI =================
+document.getElementById('cam').onclick = photoView;
+let lampsOn = true;
+document.getElementById('lamps').onclick = e => {
+  lampsOn = !lampsOn;
+  wingMat.color.setRGB(...(lampsOn ? [1.3, 1.15, 0.95] : [0.35, 0.3, 0.25]));
+  butterflyLights.forEach(l => (l.visible = lampsOn));
+  e.target.textContent = lampsOn ? '🦋 Tắt đèn bướm' : '🦋 Bật đèn bướm';
+};
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime();
+  inner.intensity = 3 + Math.sin(t * 1.3) * 0.3;
+  controls.update();
+  composer.render();
+});
+</script>
+</body>
+</html>

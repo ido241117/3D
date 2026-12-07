@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Low-poly City</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #bfd9ff; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 12px; top: 12px; color: #fff; font: 12px/1.6 system-ui, sans-serif;
+         background: rgba(15,20,35,.6); padding: 10px 14px; border-radius: 10px; user-select: none; }
+  #hud b { font-size: 13px; }
+  #hud kbd { background: rgba(255,255,255,.15); border-radius: 4px; padding: 0 5px; font-family: monospace; }
+  #fps { font-family: monospace; color: #9fe0ff; }
+  button { margin-top: 6px; background: #ffd27a; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>Low-poly City</b> · <span id="fps">…</span><br>
+  <kbd>W A S D</kbd> / mũi tên: đi · <kbd>Shift</kbd>: chạy · <kbd>Space</kbd>: nhảy<br>
+  Kéo chuột: xoay camera · Cuộn: zoom · <kbd>N</kbd>: ngày/đêm<br>
+  <button id="dn">🌙 Chuyển sang đêm</button>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ================= Setup =================
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const DAY_SKY = new THREE.Color(0xbfd9ff), NIGHT_SKY = new THREE.Color(0x0b1026);
+const scene = new THREE.Scene();
+scene.background = DAY_SKY.clone();
+scene.fog = new THREE.Fog(DAY_SKY.clone(), 60, 230);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(0, 6, 11);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minDistance = 4;
+controls.maxDistance = 70;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.target.set(0, 1.5, 0);
+
+const hemi = new THREE.HemisphereLight(0xdfeeff, 0x6b8f5a, 1.3);
+const sun = new THREE.DirectionalLight(0xfff2dd, 1.8);
+sun.position.set(40, 80, 25);
+scene.add(hemi, sun);
+
+// Seeded random so the city is always the same
+let seed = 1337;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const pick = a => a[Math.floor(rnd() * a.length)];
+
+// ================= City layout =================
+const N = 6, CELL = 32, ROAD = 8, LOT = CELL - ROAD, HALF = N * CELL / 2;
+const colliders = [];   // {minX,maxX,minZ,maxZ}
+const statics = [];     // geometries merged into one mesh (vertex colors)
+const lampHeads = [];
+const buildings = [];   // textured tower geometries
+
+const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
+function bake(geo, color, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, out = statics) {
+  let g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (g.attributes.uv) g.deleteAttribute('uv');
+  tmpM.compose(new THREE.Vector3(x, y, z), tmpQ.setFromEuler(tmpE.set(0, ry, 0)), new THREE.Vector3(sx, sy, sz));
+  g.applyMatrix4(tmpM);
+  const c = new THREE.Color(color), n = g.attributes.position.count, arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  out.push(g);
+}
+const addCollider = (x, z, w, d) => colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+
+// Unit primitives (base at y=0)
+const BOX = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+const ROOF = new THREE.ConeGeometry(Math.SQRT1_2 * 1.15, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0);
+const TRUNK = new THREE.CylinderGeometry(0.15, 0.22, 1, 5).translate(0, 0.5, 0);
+const CROWN = new THREE.IcosahedronGeometry(1, 0);
+const POLE = new THREE.CylinderGeometry(0.08, 0.1, 1, 5).translate(0, 0.5, 0);
+
+function tree(x, z, s = 1) {
+  bake(TRUNK, 0x7a5230, x, 0.2, z, s, 1.6 * s, s);
+  bake(CROWN, pick([0x3f8f3a, 0x4fa043, 0x2f7a3a, 0x5aa84a]), x, 0.2 + 2.3 * s, z, 1.2 * s, 1.3 * s, 1.2 * s, rnd() * 3);
+  addCollider(x, z, 0.6, 0.6);
+}
+
+function house(x, z, faceDir) {
+  const w = 6 + rnd() * 1.2, d = 6 + rnd() * 1.2, h = 2.8 + rnd() * 0.8, rh = 1.8 + rnd() * 0.8;
+  bake(BOX, pick([0xf3e3c3, 0xf6c9a8, 0xbfd8e8, 0xcfe8c9, 0xeae6df, 0xf2d27c]), x, 0.2, z, w, h, d);
+  bake(ROOF, pick([0xb4463a, 0x5b5f6a, 0xc8693c, 0x7b3f35]), x, 0.2 + h, z, w, rh, d);
+  const fz = z + faceDir * (d / 2 + 0.03);
+  bake(BOX, 0x6b4128, x, 0.2, fz, 1.0, 1.9, 0.1);                       // door
+  bake(BOX, 0x9ec9ff, x - w * 0.3, 1.4, fz, 1.0, 0.9, 0.1);             // windows
+  bake(BOX, 0x9ec9ff, x + w * 0.3, 1.4, fz, 1.0, 0.9, 0.1);
+  addCollider(x, z, w, d);
+}
+
+function tower(x, z, w, d, h) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv, off = Math.floor(rnd() * 8) / 8;
+  for (let f = 0; f < 6; f++) for (let i = f * 4; i < f * 4 + 4; i++) {
+    if (f === 2 || f === 3) uv.setXY(i, 0.01, 0.01);                    // roof/bottom: no windows
+    else uv.setXY(i, uv.getX(i) * (f < 2 ? d : w) / 24 + off, uv.getY(i) * h / 28);
+  }
+  g.translate(x, h / 2 + 0.2, z);
+  const c = new THREE.Color(pick([0xd9dde3, 0xb8c4d6, 0xe8dcc8, 0x9fb3c8, 0xc9c1b6, 0x8a9bb0])), arr = new Float32Array(24 * 3);
+  for (let i = 0; i < 24; i++) arr.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  buildings.push(g);
+  if (rnd() < 0.6) bake(BOX, 0x666b73, x, h + 0.2, z, w * 0.4, 1.5, d * 0.4);   // rooftop unit
+  addCollider(x, z, w, d);
+}
+
+for (let bx = 0; bx < N; bx++) for (let bz = 0; bz < N; bz++) {
+  const cx = -HALF + (bx + 0.5) * CELL, cz = -HALF + (bz + 0.5) * CELL;
+  const ring = Math.max(Math.abs(bx - (N - 1) / 2), Math.abs(bz - (N - 1) / 2)); // 0.5, 1.5, 2.5
+  bake(BOX, 0xbdbbb4, cx, 0, cz, LOT, 0.2, LOT);                         // sidewalk
+  // street lamps on two corners
+  for (const [sx, sz] of [[1, 1], [-1, -1]]) {
+    const lx = cx + sx * (LOT / 2 - 0.6), lz = cz + sz * (LOT / 2 - 0.6);
+    bake(POLE, 0x3a3f47, lx, 0.2, lz, 1, 4.5, 1);
+    bake(BOX, 0xffffff, lx, 4.6, lz, 0.5, 0.3, 0.5, 0, lampHeads);
+    addCollider(lx, lz, 0.3, 0.3);
+  }
+  const Q = 5.5;
+  if (ring < 1) {                                                        // downtown
+    if (rnd() < 0.3) tower(cx, cz, 18, 18, 55 + rnd() * 15);
+    else for (const [ox, oz] of [[-Q, -Q], [Q, -Q], [-Q, Q], [Q, Q]])
+      tower(cx + ox, cz + oz, 8.5 + rnd() * 1.5, 8.5 + rnd() * 1.5, 20 + rnd() * 35);
+  } else if (ring < 2) {                                                 // midtown or park
+    if (rnd() < 0.25) {
+      bake(BOX, 0x6fae4f, cx, 0.2, cz, LOT - 2, 0.05, LOT - 2);
+      bake(new THREE.CylinderGeometry(1, 1, 1, 16), 0x4b8fd6, cx, 0.2, cz, 4, 0.08, 3);   // pond
+      for (let i = 0; i < 12; i++) {
+        const a = rnd() * Math.PI * 2, r = 5 + rnd() * 5;
+        tree(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 0.9 + rnd() * 0.5);
+      }
+    } else for (const [ox, oz] of [[-Q, -Q], [Q, -Q], [-Q, Q], [Q, Q]])
+      tower(cx + ox, cz + oz, 8 + rnd() * 2, 8 + rnd() * 2, 7 + rnd() * 14);
+  } else {                                                               // suburbs
+    bake(BOX, 0x7dbb5a, cx, 0.2, cz, LOT - 2, 0.05, LOT - 2);
+    for (const [ox, oz] of [[-Q, -Q], [Q, -Q], [-Q, Q], [Q, Q]]) {
+      if (rnd() < 0.15) tree(cx + ox, cz + oz, 1.3);
+      else house(cx + ox, cz + oz, Math.sign(oz));
+    }
+    for (const [ox, oz] of [[0, Q], [0, -Q], [Q, 0], [-Q, 0], [0, 0]]) if (rnd() < 0.6) tree(cx + ox, cz + oz, 0.8 + rnd() * 0.4);
+  }
+}
+
+// Lane dashes
+for (let i = 0; i <= N; i++) {
+  const c = -HALF + i * CELL;
+  for (let t = -HALF; t < HALF; t += 4) {
+    const m = ((t + HALF) % CELL + CELL) % CELL;
+    if (m < ROAD / 2 + 1 || m > CELL - ROAD / 2 - 1) continue;
+    bake(BOX, 0xf2f2e8, t, 0.005, c, 1.6, 0.02, 0.22);
+    bake(BOX, 0xf2f2e8, c, 0.005, t, 0.22, 0.02, 1.6);
+  }
+}
+
+// Ground
+const grass = new THREE.Mesh(new THREE.PlaneGeometry(800, 800).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x86b862 }));
+grass.position.y = -0.02;
+const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF + ROAD, 2 * HALF + ROAD).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x3d4148 }));
+scene.add(grass, asphalt);
+
+// Merge everything static into a handful of draw calls
+const staticMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+scene.add(new THREE.Mesh(mergeGeometries(statics), staticMat));
+const lampMat = new THREE.MeshBasicMaterial({ color: 0x8a8f99 });
+scene.add(new THREE.Mesh(mergeGeometries(lampHeads), lampMat));
+
+// Window textures (diffuse + randomly lit emissive), 8x8 window cells
+function windowTex(lit) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = lit ? '#000' : '#fff'; g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    g.fillStyle = lit ? (rnd() < 0.45 ? pick(['#ffd98a', '#ffe9b8', '#fff3d6']) : '#000') : '#5d6f8c';
+    g.fillRect(x * 32 + 6, y * 32 + 6, 20, 20);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const towerMat = new THREE.MeshLambertMaterial({
+  vertexColors: true, map: windowTex(false), emissiveMap: windowTex(true), emissive: 0x000000,
+});
+scene.add(new THREE.Mesh(mergeGeometries(buildings), towerMat));
+
+// ================= Cars =================
+const cars = [];
+const CAR_COLORS = [0xe74c3c, 0x3498db, 0xf1c40f, 0xecf0f1, 0x2ecc71, 0x34495e, 0xe67e22, 0x9b59b6];
+const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1b1b1f });
+const glassMat = new THREE.MeshLambertMaterial({ color: 0x223044 });
+for (let i = 0; i < 16; i++) {
+  const car = new THREE.Group();
+  const body = new THREE.Mesh(BOX, new THREE.MeshLambertMaterial({ color: pick(CAR_COLORS) }));
+  body.scale.set(1.9, 0.75, 4); body.position.y = 0.3;
+  const cabin = new THREE.Mesh(BOX, glassMat);
+  cabin.scale.set(1.6, 0.6, 2.1); cabin.position.set(0, 1.05, -0.2);
+  car.add(body, cabin);
+  for (const z of [-1.3, 1.3]) { const w = new THREE.Mesh(BOX, wheelMat); w.scale.set(2.05, 0.6, 0.7); w.position.set(0, 0, z); car.add(w); }
+  const horizontal = i % 2 === 0, dir = rnd() < 0.5 ? 1 : -1;
+  const line = -HALF + (1 + Math.floor(rnd() * (N - 1))) * CELL;
+  car.userData = { horizontal, dir, line, t: (rnd() * 2 - 1) * HALF, speed: 7 + rnd() * 6 };
+  car.rotation.y = horizontal ? dir * Math.PI / 2 : (dir > 0 ? 0 : Math.PI);
+  scene.add(car); cars.push(car);
+}
+
+// ================= Character =================
+const player = new THREE.Group();
+const lam = c => new THREE.MeshLambertMaterial({ color: c });
+const part = (mat, sx, sy, sz, x, y, z, parent = player) => {
+  const m = new THREE.Mesh(BOX, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); parent.add(m); return m;
+};
+const skin = lam(0xf1c27d), shirt = lam(0xe74c3c), pants = lam(0x2c3e60), shoe = lam(0x222222), hair = lam(0x3b2a1a), black = lam(0x111111);
+const rig = new THREE.Group(); player.add(rig);
+part(shirt, 0.72, 0.8, 0.42, 0, 0.8, 0, rig);              // torso
+const head = new THREE.Group(); head.position.y = 1.62; rig.add(head);
+part(skin, 0.5, 0.5, 0.5, 0, 0, 0, head);
+part(hair, 0.54, 0.16, 0.54, 0, 0.42, 0, head);
+part(hair, 0.54, 0.3, 0.12, 0, 0.18, -0.22, head);
+part(black, 0.08, 0.08, 0.02, -0.11, 0.25, 0.255, head);   // eyes (face = +z)
+part(black, 0.08, 0.08, 0.02, 0.11, 0.25, 0.255, head);
+const limb = (mat, x, y, w, h, d, footMat) => {
+  const pivot = new THREE.Group(); pivot.position.set(x, y, 0); rig.add(pivot);
+  part(mat, w, h, d, 0, -h, 0, pivot);
+  if (footMat) part(footMat, w + 0.02, 0.14, d + 0.12, 0, -h, 0.05, pivot);
+  return pivot;
+};
+const armL = limb(shirt, -0.47, 1.58, 0.2, 0.62, 0.22);
+const armR = limb(shirt, 0.47, 1.58, 0.2, 0.62, 0.22);
+part(skin, 0.18, 0.14, 0.2, 0, -0.7, 0, armL); part(skin, 0.18, 0.14, 0.2, 0, -0.7, 0, armR);
+const legL = limb(pants, -0.18, 0.8, 0.27, 0.8, 0.3, shoe);
+const legR = limb(pants, 0.18, 0.8, 0.27, 0.8, 0.3, shoe);
+const blob = new THREE.Mesh(new THREE.CircleGeometry(0.55, 16).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }));
+scene.add(player, blob);
+
+// ================= Input & movement =================
+const keys = new Set();
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code === 'KeyN') toggleNight();
+  if (e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+const groundY = (x, z) => {
+  const lx = ((x + HALF) % CELL + CELL) % CELL, lz = ((z + HALF) % CELL + CELL) % CELL;
+  const inBlock = Math.abs(x) < HALF && Math.abs(z) < HALF && lx > ROAD / 2 && lx < CELL - ROAD / 2 && lz > ROAD / 2 && lz < CELL - ROAD / 2;
+  return inBlock ? 0.2 : 0;
+};
+
+function collide(p, r) {
+  for (const c of colliders) {
+    if (p.x + r < c.minX || p.x - r > c.maxX || p.z + r < c.minZ || p.z - r > c.maxZ) continue;
+    const qx = Math.max(c.minX, Math.min(p.x, c.maxX)), qz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
+    let dx = p.x - qx, dz = p.z - qz; const d2 = dx * dx + dz * dz;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); if (d < r) { p.x += dx / d * (r - d); p.z += dz / d * (r - d); } }
+    else { // centre inside box: push out along shortest axis
+      const ox = [c.minX - r - p.x, c.maxX + r - p.x], oz = [c.minZ - r - p.z, c.maxZ + r - p.z];
+      const bx = Math.abs(ox[0]) < Math.abs(ox[1]) ? ox[0] : ox[1], bz = Math.abs(oz[0]) < Math.abs(oz[1]) ? oz[0] : oz[1];
+      if (Math.abs(bx) < Math.abs(bz)) p.x += bx; else p.z += bz;
+    }
+  }
+}
+
+let vy = 0, onGround = true, phase = 0, curSpeed = 0, night = false;
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const prev = new THREE.Vector3();
+
+// ================= Day / night =================
+const dnBtn = document.getElementById('dn');
+function toggleNight() {
+  night = !night;
+  const sky = night ? NIGHT_SKY : DAY_SKY;
+  scene.background.copy(sky); scene.fog.color.copy(sky);
+  hemi.intensity = night ? 0.35 : 1.3;
+  hemi.color.set(night ? 0x5566aa : 0xdfeeff);
+  sun.intensity = night ? 0.25 : 1.8;
+  sun.color.set(night ? 0x8899ff : 0xfff2dd);
+  towerMat.emissive.set(night ? 0xffffff : 0x000000);
+  lampMat.color.set(night ? 0xfff1b0 : 0x8a8f99);
+  dnBtn.textContent = night ? '☀️ Chuyển sang ngày' : '🌙 Chuyển sang đêm';
+}
+dnBtn.addEventListener('click', toggleNight);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ================= Loop =================
+const clock = new THREE.Clock();
+const fpsEl = document.getElementById('fps');
+let frames = 0, acc = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+
+  // Camera-relative movement
+  camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  right.crossVectors(fwd, UP);
+  const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+  const s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  move.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, s);
+  const moving = move.lengthSq() > 0;
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const target = moving ? (run ? 11 : 5) : 0;
+  curSpeed += (target - curSpeed) * Math.min(1, dt * 10);
+
+  prev.copy(player.position);
+  if (moving) {
+    move.normalize();
+    player.position.addScaledVector(move, curSpeed * dt);
+    const ang = Math.atan2(move.x, move.z);
+    let da = ang - player.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da));
+    player.rotation.y += da * Math.min(1, dt * 12);
+  }
+  collide(player.position, 0.45);
+  player.position.x = THREE.MathUtils.clamp(player.position.x, -HALF - 30, HALF + 30);
+  player.position.z = THREE.MathUtils.clamp(player.position.z, -HALF - 30, HALF + 30);
+
+  // Jump / gravity
+  const gy = groundY(player.position.x, player.position.z);
+  if (onGround && keys.has('Space')) { vy = 8; onGround = false; }
+  vy -= 25 * dt;
+  player.position.y += vy * dt;
+  if (player.position.y <= gy) { player.position.y = gy; vy = 0; onGround = true; }
+
+  // Walk animation
+  const amt = Math.min(1, curSpeed / 5);
+  phase += dt * (4 + curSpeed * 1.2);
+  const swing = onGround ? Math.sin(phase) * 0.9 * amt : 0.5;
+  legL.rotation.x = swing; legR.rotation.x = onGround ? -swing : -0.3;
+  armL.rotation.x = -swing * 0.8; armR.rotation.x = onGround ? swing * 0.8 : -2.5;
+  rig.position.y = onGround ? Math.abs(Math.sin(phase)) * 0.08 * amt : 0;
+  head.rotation.y = moving ? 0 : Math.sin(t * 0.7) * 0.3;
+  blob.position.set(player.position.x, gy + 0.01, player.position.z);
+  blob.scale.setScalar(1 / (1 + (player.position.y - gy) * 0.4));
+
+  // Camera follows player
+  const dx = player.position.x - prev.x, dz = player.position.z - prev.z;
+  camera.position.x += dx; camera.position.z += dz;
+  controls.target.set(player.position.x, player.position.y + 1.5, player.position.z);
+
+  // Cars
+  for (const c of cars) {
+    const u = c.userData;
+    u.t += u.dir * u.speed * dt;
+    if (u.t > HALF + 15) u.t = -HALF - 15; if (u.t < -HALF - 15) u.t = HALF + 15;
+    if (u.horizontal) c.position.set(u.t, 0.3, u.line + 2 * u.dir);
+    else c.position.set(u.line - 2 * u.dir, 0.3, u.t);
+    // push the player out of the way instead of walking through cars
+    const px = player.position.x - c.position.x, pz = player.position.z - c.position.z;
+    const hw = u.horizontal ? 2.3 : 1.3, hd = u.horizontal ? 1.3 : 2.3;
+    if (Math.abs(px) < hw && Math.abs(pz) < hd) {
+      if (hw - Math.abs(px) < hd - Math.abs(pz)) player.position.x = c.position.x + Math.sign(px || 1) * hw;
+      else player.position.z = c.position.z + Math.sign(pz || 1) * hd;
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+
+  frames++; acc += dt;
+  if (acc >= 0.5) { fpsEl.textContent = `${Math.round(frames / acc)} FPS`; frames = 0; acc = 0; }
+}
+animate();
+</script>
+</body>
+</html>
