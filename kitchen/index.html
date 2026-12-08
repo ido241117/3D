@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tủ bếp chữ U – 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e9e6e1; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  canvas.hover { cursor: pointer; }
+  #hud { position: fixed; left: 12px; top: 12px; color: #2b2118; font: 12px/1.6 system-ui, sans-serif; max-width: 320px;
+         background: rgba(255, 252, 247, .82); padding: 10px 14px; border-radius: 10px; user-select: none;
+         box-shadow: 0 4px 18px rgba(0, 0, 0, .12); }
+  #hud b { font-size: 13px; color: #8a4f1d; }
+  #hud details { margin-top: 4px; }
+  #hud summary { cursor: pointer; color: #6d5a48; }
+  #hud ul { margin: 4px 0 0; padding-left: 18px; }
+  button { margin: 6px 6px 0 0; background: #a8672f; color: #fff; border: 0; border-radius: 6px; padding: 5px 10px;
+           cursor: pointer; font-weight: 600; font-size: 12px; }
+  button:hover { background: #8a4f1d; }
+  @media (max-width: 600px) { #hud { max-width: calc(100vw - 52px); } #hud details { display: none; } }
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>Tủ bếp chữ U gỗ – three.js</b><br>
+  Kéo: xoay · Cuộn: zoom · Chuột phải: dời<br>
+  Bấm vào cánh tủ / ngăn kéo để mở<br>
+  <button id="bCam">📷 Góc ảnh gốc</button><button id="bOpen">🚪 Mở hết</button><button id="bLight">💡 Tắt đèn hắt</button>
+  <details>
+    <summary>Kích thước dùng (cm)</summary>
+    <ul>
+      <li>Tủ đứng 80 + kệ hở 40 (sâu 35), cao 235</li>
+      <li>Tủ dưới: 40 · 60 (3 ngăn kéo) · 30, cao 87, sâu 60</li>
+      <li>Tủ trên: kệ 30 · 2 cánh 80 · kệ góc; sâu 38, cao 90, cách mặt đá 58</li>
+      <li>Vách phải: 65 ngăn kéo · 60 chậu rửa · 55; tủ trên 30 · 90 · 80 · kệ 60</li>
+      <li>Đảo bán đảo sâu 65, dài 170, cao 87, chân lùi 5</li>
+    </ul>
+  </details>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "../floorplan/js/vendor/three.module.js",
+  "three/addons/": "../floorplan/js/vendor/addons/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { perfGuard, blockPage } from '../floorplan/js/perf.js';
+
+/* Toạ độ (mét): góc tường ở x = W1, z = 0. Vách 1 (tường sau) chạy theo x, mặt tủ quay về +z.
+   Vách 2 (tường phải) ở x = W1, chạy theo +z, mặt tủ quay về −x. Bán đảo nằm cuối vách 2, chạy theo x. */
+const W1 = 3.15, W2 = 3.05;
+const T = 0.018, GAP = 0.003;            // ván dày 18 mm, khe giữa các cánh 3 mm
+const BASE_TOP = 0.83, CTOP = 0.87;      // nóc thùng tủ dưới, mặt đá
+const UP0 = 1.45, UP1 = 2.35, UPD = 0.38; // tủ trên: đáy, nóc, sâu
+const TALL = 2.35;
+
+// ================= Khởi tạo =================
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { blockPage({ noWebgl: true }); throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9e6e1);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.05, 60);
+const VIEW = { pos: new THREE.Vector3(-0.55, 1.6, 3.75), target: new THREE.Vector3(2.0, 1.15, 1.05) };
+camera.position.copy(VIEW.pos);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(VIEW.target);
+controls.enableDamping = true;
+controls.minDistance = 0.8; controls.maxDistance = 6.5;
+controls.maxPolarAngle = Math.PI * 0.53;
+controls.minAzimuthAngle = -1.75; controls.maxAzimuthAngle = 0.2;   // chỉ xem từ phía mở của căn bếp
+const PAN = new THREE.Box3(new THREE.Vector3(0.2, 0.3, 0.2), new THREE.Vector3(3.0, 2.1, 3.2));
+
+// ================= Vân gỗ, đá, gạch (vẽ bằng canvas) =================
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function tex(c, srgb = true) {
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+function noise(g, w, h, amp) {
+  const d = g.getImageData(0, 0, w, h); if (!d || !d.data) return;
+  for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() - 0.5) * amp; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n; }
+  g.putImageData(d, 0, 0);
+}
+// Ô vân gỗ 512×1024 tương ứng 0,6 × 1,2 m, vân chạy dọc, lặp liền mạch
+function woodCanvas(base, dark, light) {
+  const W = 512, H = 1024, [c, g] = canvas(W, H);
+  g.fillStyle = base; g.fillRect(0, 0, W, H);
+  const line = (x0, col, a, lw, amp, k, ph) => {
+    g.strokeStyle = col; g.globalAlpha = a; g.lineWidth = lw;
+    for (const off of [-W, 0, W]) {
+      g.beginPath();
+      for (let y = 0; y <= H; y += 8) {
+        const x = x0 + off + Math.sin((y / H) * Math.PI * 2 * k + ph) * amp + Math.sin((y / H) * Math.PI * 2 * (k + 3) + ph * 2) * amp * 0.25;
+        y ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.stroke();
+    }
+  };
+  for (let i = 0; i < 70; i++) line(Math.random() * W, light, 0.05 + Math.random() * 0.08, 4 + Math.random() * 14, 4 + Math.random() * 10, 1 + (i % 3), Math.random() * 6);
+  for (let i = 0; i < 260; i++) line(Math.random() * W, dark, 0.04 + Math.random() * 0.2, 0.6 + Math.random() * 2.2, 2 + Math.random() * 9, 1 + (i % 4), Math.random() * 6);
+  g.globalAlpha = 1;
+  noise(g, W, H, 10);
+  return c;
+}
+function graniteCanvas() {
+  const S = 512, [c, g] = canvas(S, S);
+  g.fillStyle = '#2c2d2f'; g.fillRect(0, 0, S, S);
+  const cols = ['#4a4c50', '#6c6e72', '#9a9ca0', '#18191a', '#3a3b3e'];
+  for (let i = 0; i < 9000; i++) {
+    g.fillStyle = cols[i % cols.length]; g.globalAlpha = 0.35 + Math.random() * 0.6;
+    g.beginPath(); g.arc(Math.random() * S, Math.random() * S, 0.4 + Math.random() * 1.6, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1; noise(g, S, S, 14);
+  return c;
+}
+function tileCanvas() {
+  const S = 512, [c, g] = canvas(S, S);
+  g.fillStyle = '#ebe6de'; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 40; i++) {                     // vân đá mờ
+    g.fillStyle = i % 2 ? '#f4f0ea' : '#e0d9ce'; g.globalAlpha = 0.25;
+    g.beginPath(); g.ellipse(Math.random() * S, Math.random() * S, 20 + Math.random() * 90, 8 + Math.random() * 30, Math.random() * 3, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1; noise(g, S, S, 6);
+  g.fillStyle = '#d3cabd'; g.fillRect(0, 0, S, 3); g.fillRect(0, 0, 3, S);   // ron gạch 60 × 60
+  return c;
+}
+function hobCanvas() {
+  const W = 512, H = 440, [c, g] = canvas(W, H);
+  g.fillStyle = '#0b0b0c'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#4b4d52'; g.lineWidth = 3;
+  for (const [x, y, r] of [[140, 130, 80], [375, 120, 62], [140, 320, 62], [375, 310, 85]]) {
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+    g.beginPath(); g.arc(x, y, r * 0.55, 0, 7); g.stroke();
+  }
+  g.fillStyle = '#6a6d72'; g.font = '22px system-ui'; g.fillText('−  ●  +', 205, 420);
+  return c;
+}
+
+const woodMap = tex(woodCanvas('#b9773d', '#7a4520', '#d39a5f'));
+const M = {
+  wood: new THREE.MeshStandardMaterial({ map: woodMap, roughness: 0.5, envMapIntensity: 0.55 }),
+  woodDark: new THREE.MeshStandardMaterial({ map: woodMap, color: 0x9a8a7c, roughness: 0.6, envMapIntensity: 0.4 }),
+  inner: new THREE.MeshStandardMaterial({ color: 0xe6dccd, roughness: 0.7, envMapIntensity: 0.5 }),
+  granite: new THREE.MeshStandardMaterial({ map: tex(graniteCanvas()), roughness: 0.28, envMapIntensity: 0.7 }),
+  floor: new THREE.MeshStandardMaterial({ map: tex(tileCanvas()), roughness: 0.2, envMapIntensity: 0.6 }),
+  wall: new THREE.MeshStandardMaterial({ color: 0xf2efea, roughness: 0.9, envMapIntensity: 0.5 }),
+  ceil: new THREE.MeshStandardMaterial({ color: 0xf7f5f1, roughness: 0.95, envMapIntensity: 0.4 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 1, roughness: 0.32 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0xc9cdd1, metalness: 1, roughness: 0.22 }),
+  hob: new THREE.MeshStandardMaterial({ map: tex(hobCanvas()), roughness: 0.08, envMapIntensity: 1 }),
+  led: new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffe2b0, emissiveIntensity: 3 }),
+  puck: new THREE.MeshStandardMaterial({ color: 0x777777, emissive: 0xfff0d6, emissiveIntensity: 4 }),
+  down: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e8, emissiveIntensity: 2.5 }),
+};
+M.wood.userData.uv = [0.6, 1.2]; M.woodDark.userData.uv = [0.6, 1.2];
+M.granite.userData.uv = [0.6, 0.6]; M.floor.userData.uv = [0.6, 0.6];
+
+// Hộp có UV theo mét thật, để vân gỗ/đá không bị kéo giãn theo kích thước tấm. grain:'h' = vân ngang
+function fixUV(geo, w, h, d, mat, grain) {
+  const [su, sv] = mat.userData.uv, uv = geo.attributes.uv;
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];   // thứ tự mặt: +x −x +y −y +z −z
+  const ou = Math.random() * 7, ov = Math.random() * 7;
+  for (let f = 0; f < 6; f++) for (let k = f * 4; k < f * 4 + 4; k++) {
+    const u = uv.getX(k), v = uv.getY(k), [du, dv] = dims[f];
+    if (grain === 'h') uv.setXY(k, ou + (v * dv) / su, ov + (u * du) / sv);
+    else uv.setXY(k, ou + (u * du) / su, ov + (v * dv) / sv);
+  }
+  uv.needsUpdate = true;
+}
+function P(parent, w, h, d, x, y, z, mat, o = {}) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  if (mat.userData.uv) fixUV(geo, w, h, d, mat, o.grain);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = o.cast !== false; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+// hộp theo toạ độ biên (x0..x1, y0..y1, z0..z1)
+const B = (parent, x0, x1, y0, y1, z0, z1, mat, o) => P(parent, x1 - x0, y1 - y0, z1 - z0, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, mat, o);
+
+// ================= Thùng tủ, cánh, ngăn kéo, tay nắm =================
+const parts = [];                          // các bộ phận mở được
+function carcass(R, x0, x1, y0, y1, D, o = {}) {
+  const inner = o.inner || M.inner, back = o.back || 0;
+  B(R, x0, x0 + T, y0, y1, 0, D, M.wood);                         // hông trái/phải
+  B(R, x1 - T, x1, y0, y1, 0, D, M.wood);
+  B(R, x0 + T, x1 - T, y0, y0 + T, back, D, o.bottom || inner, { grain: 'h' });
+  if (!o.noTop) B(R, x0 + T, x1 - T, y1 - T, y1, back, D, o.topMat || inner, { grain: 'h' });
+  B(R, x0 + T, x1 - T, y0 + T, y1 - T, back, back + 0.008, inner);   // hậu
+  for (const y of o.shelves || []) B(R, x0 + T, x1 - T, y - T / 2, y + T / 2, back + 0.008, D - (o.inset ?? 0.02), inner, { grain: 'h' });
+  for (const x of o.dividers || []) B(R, x - T / 2, x + T / 2, y0 + T, y1 - T, back + 0.008, D, inner);
+}
+function handle(parent, x, y, z, len, dir) {
+  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, len, 14), M.metal);
+  bar.position.z = 0.03; if (dir === 'h') bar.rotation.z = Math.PI / 2;
+  bar.castShadow = true; g.add(bar);
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.03, 10), M.metal);
+    leg.rotation.x = Math.PI / 2; leg.position.z = 0.015;
+    if (dir === 'h') leg.position.x = s * (len / 2 - 0.02); else leg.position.y = s * (len / 2 - 0.02);
+    g.add(leg);
+  }
+  return g;
+}
+function tag(obj, part) { obj.traverse((m) => { if (m.isMesh) m.userData.part = part; }); }
+// Cánh tủ bản lề đứng. hinge 'L'/'R' theo trục x cục bộ; hy: vị trí tay nắm (0 = giữa, +1 = sát trên, −1 = sát dưới)
+function door(R, x0, x1, y0, y1, D, hinge, hy = null, hlen = 0.16) {
+  const w = x1 - x0 - GAP, h = y1 - y0 - GAP, s = hinge === 'L' ? 1 : -1;
+  const pivot = new THREE.Group();
+  pivot.position.set(hinge === 'L' ? x0 + GAP / 2 : x1 - GAP / 2, (y0 + y1) / 2, D);
+  R.add(pivot);
+  P(pivot, w, h, T, (s * w) / 2, 0, T / 2, M.wood);
+  if (hy !== null) handle(pivot, s * (w - 0.035), hy * (h / 2 - hlen / 2 - 0.04), T, hlen, 'v');
+  const part = { kind: 'door', obj: pivot, dir: -s, max: 1.75, v: 0, to: 0 };
+  parts.push(part); tag(pivot, part);
+}
+// Ngăn kéo: mặt + hộp bên trong, trượt ra theo +z cục bộ
+function drawer(R, x0, x1, y0, y1, D) {
+  const w = x1 - x0 - GAP, h = y1 - y0 - GAP, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const g = new THREE.Group(); R.add(g);
+  P(g, w, h, T, cx, cy, D + T / 2, M.wood, { grain: 'h' });
+  const bd = D - 0.08, bh = Math.max(0.08, h - 0.07), bx0 = x0 + T + 0.013, bx1 = x1 - T - 0.013, by0 = y0 + 0.03;
+  B(g, bx0, bx0 + 0.012, by0, by0 + bh, D - bd, D, M.inner, { cast: false });
+  B(g, bx1 - 0.012, bx1, by0, by0 + bh, D - bd, D, M.inner, { cast: false });
+  B(g, bx0, bx1, by0, by0 + 0.012, D - bd, D, M.inner, { cast: false });
+  B(g, bx0, bx1, by0, by0 + bh, D - bd, D - bd + 0.012, M.inner, { cast: false });
+  handle(g, cx, cy + h / 2 - 0.045, D + T, Math.min(0.32, w - 0.16), 'h');
+  const part = { kind: 'drawer', obj: g, max: bd * 0.85, v: 0, to: 0 };
+  parts.push(part); tag(g, part);
+}
+// Đèn LED hắt trong kệ hở + một đèn điểm nhỏ
+const accent = [];
+function shelfLed(R, x0, x1, y, D) {
+  const led = B(R, x0 + T, x1 - T, y - 0.006, y, D - 0.04, D - 0.028, M.led, { cast: false });
+  const pl = new THREE.PointLight(0xffd8a0, 0.35, 1.1, 2);
+  pl.position.set((x0 + x1) / 2, y - 0.05, D - 0.1);
+  R.add(pl); accent.push(pl);
+  return led;
+}
+// Đèn âm dưới đáy tủ trên, chiếu xuống mặt đá
+function underLight(R, x) {
+  const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.006, 20), M.puck);
+  puck.position.set(x, UP0 - 0.003, 0.24); R.add(puck);
+  const sp = new THREE.SpotLight(0xffe3b8, 1.6, 2.2, 1.0, 0.85, 2);
+  sp.position.set(x, UP0 - 0.01, 0.24);
+  sp.target.position.set(x, CTOP, 0.34);
+  R.add(sp, sp.target); accent.push(sp);
+}
+
+// ================= Phòng =================
+const room = new THREE.Group(); scene.add(room);
+const floorGeo = new THREE.PlaneGeometry(9, 9); floorGeo.rotateX(-Math.PI / 2);
+floorGeo.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 15; });
+const floor = new THREE.Mesh(floorGeo, M.floor); floor.position.set(0.6, 0, 1.5); floor.receiveShadow = true; room.add(floor);
+const CEIL = 2.6;
+B(room, -0.6, W1 + 0.1, 0, CEIL, -0.1, 0, M.wall, { cast: false });       // tường sau
+B(room, W1, W1 + 0.1, 0, CEIL, 0, W2 + 0.25, M.wall, { cast: false });    // tường phải
+const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W1 + 0.7, W2 + 0.25), M.ceil);
+ceil.rotation.x = Math.PI / 2; ceil.position.set((W1 - 0.6) / 2, CEIL, (W2 + 0.25) / 2); room.add(ceil);
+for (const [x, z] of [[0.4, 0.9], [1.75, 1.2], [2.6, 1.05], [2.4, 2.4], [0.9, 2.3]]) {   // đèn âm trần
+  const d = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.01, 24), M.down);
+  d.position.set(x, CEIL - 0.004, z); room.add(d);
+}
+
+// Ánh sáng chung
+scene.add(new THREE.HemisphereLight(0xfffaf2, 0xd8cfc2, 0.5));
+const sun = new THREE.DirectionalLight(0xfff4e6, 1.3);
+sun.position.set(-1.5, 4.5, 4.5); sun.target.position.set(1.8, 0.6, 1.0);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3.5, right: 3.5, top: 3.5, bottom: -3.5, near: 1, far: 12 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
+scene.add(sun, sun.target);
+for (const [x, z] of [[1.75, 1.2], [2.4, 2.4]]) {
+  const s = new THREE.SpotLight(0xfff2e0, 7, 4.5, 0.8, 0.9, 2);
+  s.position.set(x, CEIL - 0.02, z); s.target.position.set(x, 0, z);
+  scene.add(s, s.target);
+}
+
+// ================= Vách 1 (tường sau) =================
+const R1 = new THREE.Group(); scene.add(R1);
+// Tủ đứng 80 + kệ hở 40, chung một hộp nóc
+B(R1, 0.02, 1.2, 0, 0.1, 0.03, 0.55, M.woodDark, { grain: 'h' });          // chân tủ lùi vào
+carcass(R1, 0, 0.8, 0.1, 1.95, 0.6, { shelves: [0.55, 1.0, 1.45] });
+door(R1, 0, 0.8, 0.1, 1.0, 0.6, 'L', 1, 0.6);
+door(R1, 0, 0.8, 1.0, 1.95, 0.6, 'L', -1, 0.6);
+carcass(R1, 0.8, 1.2, 0.1, 1.95, 0.6, { inner: M.wood, back: 0.25, shelves: [0.55, 0.95, 1.25, 1.55], inset: 0 });
+carcass(R1, 0, 1.2, 1.95, TALL, 0.6, { dividers: [0.8], topMat: M.wood });
+door(R1, 0, 0.8, 1.95, TALL, 0.6, 'L');
+door(R1, 0.8, 1.2, 1.95, TALL, 0.6, 'R');
+
+// Tủ dưới: 40 cánh · 60 ba ngăn kéo · 30 cánh · nẹp 5 · góc chết 60
+B(R1, 1.2, W1, 0, 0.1, 0.02, 0.55, M.woodDark, { grain: 'h' });
+carcass(R1, 1.2, 1.6, 0.1, BASE_TOP, 0.6, { shelves: [0.45] });
+door(R1, 1.2, 1.6, 0.1, BASE_TOP, 0.6, 'L', 1);
+carcass(R1, 1.6, 2.2, 0.1, BASE_TOP, 0.6);
+drawer(R1, 1.6, 2.2, 0.63, BASE_TOP, 0.6);
+drawer(R1, 1.6, 2.2, 0.37, 0.63, 0.6);
+drawer(R1, 1.6, 2.2, 0.1, 0.37, 0.6);
+carcass(R1, 2.2, 2.5, 0.1, BASE_TOP, 0.6, { shelves: [0.45] });
+door(R1, 2.2, 2.5, 0.1, BASE_TOP, 0.6, 'R', 1);
+B(R1, 2.5, 2.55, 0.1, BASE_TOP, 0.4, 0.6 + T, M.wood);                     // nẹp góc
+B(R1, 1.2, W1, BASE_TOP, CTOP, 0, 0.62, M.granite);                         // mặt đá
+B(R1, 1.2, W1, CTOP, UP0, 0, 0.012, M.granite, { cast: false });            // ốp tường đá
+// Bếp từ
+P(R1, 0.58, 0.006, 0.5, 1.9, CTOP + 0.003, 0.32, M.hob);
+
+// Tủ trên: kệ hở 30 · 2 cánh 80 · kệ hở 47 · kệ góc 38
+carcass(R1, 1.2, 1.5, UP0, UP1, UPD, { inner: M.wood, shelves: [1.75, 2.05], inset: 0 });
+carcass(R1, 1.5, 2.3, UP0, UP1, UPD, { shelves: [1.9] });
+door(R1, 1.5, 1.9, UP0, UP1, UPD, 'L', -1);
+door(R1, 1.9, 2.3, UP0, UP1, UPD, 'R', -1);
+carcass(R1, 2.3, 2.77, UP0, UP1, UPD, { inner: M.wood, shelves: [1.9], inset: 0 });
+carcass(R1, 2.77, W1, UP0, UP1, UPD, { inner: M.wood, shelves: [1.9], inset: 0 });
+shelfLed(R1, 2.3, 2.77, UP1 - T, UPD); shelfLed(R1, 2.77, W1, UP1 - T, UPD);
+B(R1, 2.3, W1, 1.9 - T / 2 - 0.006, 1.9 - T / 2, UPD - 0.04, UPD - 0.028, M.led, { cast: false });
+for (const x of [1.35, 1.9, 2.53, 2.96]) underLight(R1, x);
+
+// ================= Vách 2 (tường phải) =================
+// Nhóm xoay −90°: x cục bộ = z thế giới, z cục bộ = W1 − x thế giới
+const R2 = new THREE.Group(); R2.position.set(W1, 0, 0); R2.rotation.y = -Math.PI / 2; scene.add(R2);
+B(R2, 0.6, 2.4, 0, 0.1, 0.02, 0.55, M.woodDark, { grain: 'h' });
+carcass(R2, 0.6, 1.25, 0.1, BASE_TOP, 0.6);
+drawer(R2, 0.6, 1.25, 0.63, BASE_TOP, 0.6);
+drawer(R2, 0.6, 1.25, 0.37, 0.63, 0.6);
+drawer(R2, 0.6, 1.25, 0.1, 0.37, 0.6);
+carcass(R2, 1.25, 1.85, 0.1, BASE_TOP, 0.6, { noTop: true });               // tủ chậu
+door(R2, 1.25, 1.55, 0.1, BASE_TOP, 0.6, 'L', 1);
+door(R2, 1.55, 1.85, 0.1, BASE_TOP, 0.6, 'R', 1);
+carcass(R2, 1.85, 2.35, 0.1, BASE_TOP, 0.6, { shelves: [0.45] });
+door(R2, 1.85, 2.35, 0.1, BASE_TOP, 0.6, 'R', 1);
+B(R2, 2.35, 2.4, 0.1, BASE_TOP, 0.4, 0.6 + T, M.wood);
+// Mặt đá chừa lỗ chậu (x 1.31 → 1.79, z 0.12 → 0.50)
+const SX0 = 1.31, SX1 = 1.79, SZ0 = 0.12, SZ1 = 0.5;
+B(R2, 0.62, SX0, BASE_TOP, CTOP, 0, 0.62, M.granite);
+B(R2, SX1, 2.38, BASE_TOP, CTOP, 0, 0.62, M.granite);
+B(R2, SX0, SX1, BASE_TOP, CTOP, 0, SZ0, M.granite);
+B(R2, SX0, SX1, BASE_TOP, CTOP, SZ1, 0.62, M.granite);
+B(R2, 0, W2, CTOP, UP0, 0, 0.012, M.granite, { cast: false });
+// Chậu inox âm + vòi
+{
+  const y0 = 0.66, t = 0.006;
+  B(R2, SX0, SX1, y0, y0 + t, SZ0, SZ1, M.steel, { cast: false });
+  B(R2, SX0, SX0 + t, y0, CTOP - 0.001, SZ0, SZ1, M.steel, { cast: false });
+  B(R2, SX1 - t, SX1, y0, CTOP - 0.001, SZ0, SZ1, M.steel, { cast: false });
+  B(R2, SX0, SX1, y0, CTOP - 0.001, SZ0, SZ0 + t, M.steel, { cast: false });
+  B(R2, SX0, SX1, y0, CTOP - 0.001, SZ1 - t, SZ1, M.steel, { cast: false });
+  const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 20), M.metal);
+  drain.position.set((SX0 + SX1) / 2, y0 + t + 0.002, (SZ0 + SZ1) / 2); R2.add(drain);
+  const fx = (SX0 + SX1) / 2, fz = 0.07;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.05, 20), M.steel);
+  base.position.set(fx, CTOP + 0.025, fz);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.26, 16), M.steel);
+  stem.position.set(fx, CTOP + 0.18, fz);
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.013, 12, 28, Math.PI), M.steel);
+  arc.rotation.y = -Math.PI / 2; arc.position.set(fx, CTOP + 0.31, fz + 0.09);
+  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.011, 0.07, 16), M.steel);
+  spout.position.set(fx, CTOP + 0.275, fz + 0.18);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.08), M.steel);
+  lever.position.set(fx, CTOP + 0.09, fz + 0.03); lever.rotation.x = -0.4;
+  for (const m of [base, stem, arc, spout, lever]) { m.castShadow = true; R2.add(m); }
+}
+// Tủ trên: kệ hở 30 · 2 cánh 90 · 2 cánh 80 · kệ hở 60
+carcass(R2, UPD, UPD + 0.3, UP0, UP1, UPD, { inner: M.wood, shelves: [1.75, 2.05], inset: 0 });
+carcass(R2, 0.68, 1.58, UP0, UP1, UPD, { shelves: [1.9], dividers: [1.13] });
+door(R2, 0.68, 1.13, UP0, UP1, UPD, 'L', -1);
+door(R2, 1.13, 1.58, UP0, UP1, UPD, 'R', -1);
+carcass(R2, 1.58, 2.38, UP0, UP1, UPD, { shelves: [1.9], dividers: [1.98] });
+door(R2, 1.58, 1.98, UP0, UP1, UPD, 'L', -1);
+door(R2, 1.98, 2.38, UP0, UP1, UPD, 'R', -1);
+carcass(R2, 2.38, W2 - 0.07, UP0, UP1, UPD, { inner: M.wood, shelves: [1.7, 1.95, 2.15], inset: 0 });
+shelfLed(R2, UPD, UPD + 0.3, UP1 - T, UPD); shelfLed(R2, 2.38, W2 - 0.07, UP1 - T, UPD);
+for (const x of [0.53, 1.13, 1.78, 2.68]) underLight(R2, x);
+
+// ================= Bán đảo (cuối vách 2, chạy theo x) =================
+// Nhóm xoay 180°: x cục bộ = 2.55 − x thế giới, z cục bộ = 3.05 − z thế giới (mặt tủ quay vào trong bếp)
+const PX = 2.55, PZ = W2, PD = 0.65, PL = 1.1, PTOP = CTOP - 0.06;
+const R3 = new THREE.Group(); R3.position.set(PX, 0, PZ); R3.rotation.y = Math.PI; scene.add(R3);
+B(R3, -0.6, PL - 0.02, 0, 0.1, 0.05, PD - 0.05, M.woodDark, { grain: 'h' });
+carcass(R3, -0.6, 0.02, 0.1, PTOP, PD);                                     // phần nằm dưới vách 2 (khuất)
+carcass(R3, 0.02, PL, 0.1, PTOP, PD, { shelves: [0.45], dividers: [0.56] });
+door(R3, 0.02, 0.56, 0.1, PTOP, PD, 'L', 1);
+door(R3, 0.56, PL, 0.1, PTOP, PD, 'R', 1);
+B(R3, PL, PL + 0.03, 0.06, PTOP, -0.018, PD + T, M.wood);                  // tấm hông đầu bán đảo
+B(R3, -0.6, 0.3, 0.06, PTOP, -0.018, 0, M.wood);                           // ốp lưng, chia hai tấm như ảnh
+B(R3, 0.303, PL, 0.06, PTOP, -0.018, 0, M.wood);
+B(R3, -0.6, PL + 0.04, PTOP, CTOP, -0.03, PD + 0.02, M.granite);           // mặt đá dày 6 cm
+
+// ================= Bấm để mở cánh / ngăn kéo =================
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null, hover = null;
+function pick(e) {
+  ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.visible);
+  return hit && hit.object.userData.part;
+}
+renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const p = pick(e); if (p) p.to = p.to ? 0 : 1;
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.buttons) return;
+  const p = pick(e);
+  if (!!p !== !!hover) renderer.domElement.classList.toggle('hover', !!p);
+  hover = p;
+});
+
+// ================= Nút =================
+let fly = null;
+function flyTo(pos, target) { fly = { t: 0, p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: target.clone() }; }
+const $ = (id) => document.getElementById(id);
+$('bCam').onclick = () => flyTo(VIEW.pos, VIEW.target);
+let allOpen = false;
+$('bOpen').onclick = () => {
+  allOpen = !allOpen;
+  parts.forEach((p, i) => { setTimeout(() => { p.to = allOpen ? 1 : 0; }, i * 35); });
+  $('bOpen').textContent = allOpen ? '🚪 Đóng hết' : '🚪 Mở hết';
+};
+let lightsOn = true;
+$('bLight').onclick = () => {
+  lightsOn = !lightsOn;
+  accent.forEach((l) => { l.visible = lightsOn; });
+  M.led.emissiveIntensity = lightsOn ? 3 : 0; M.puck.emissiveIntensity = lightsOn ? 4 : 0;
+  $('bLight').textContent = lightsOn ? '💡 Tắt đèn hắt' : '💡 Bật đèn hắt';
+};
+
+// ================= Vòng lặp =================
+const clock = new THREE.Clock(), before = new THREE.Vector3();
+let stopped = false;
+function frame() {
+  if (stopped) return;
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  for (const p of parts) {
+    if (Math.abs(p.to - p.v) < 1e-4) continue;
+    p.v += (p.to - p.v) * Math.min(1, dt * 7);
+    if (p.kind === 'door') p.obj.rotation.y = p.dir * p.max * p.v;
+    else p.obj.position.z = p.max * p.v;
+  }
+  if (fly) {
+    fly.t = Math.min(1, fly.t + dt / 1.1);
+    const k = fly.t < 0.5 ? 2 * fly.t * fly.t : 1 - (-2 * fly.t + 2) ** 2 / 2;
+    camera.position.lerpVectors(fly.p0, fly.p1, k);
+    controls.target.lerpVectors(fly.t0, fly.t1, k);
+    if (fly.t >= 1) fly = null;
+  }
+  controls.update();
+  before.copy(controls.target); PAN.clampPoint(controls.target, controls.target);
+  camera.position.add(before.sub(controls.target).negate());   // giữ điểm nhìn trong vùng bếp
+  renderer.render(scene, camera);
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+perfGuard(renderer, scene, camera, {
+  stop: () => { stopped = true; },
+  lowQuality: () => {
+    renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    sun.shadow.mapSize.set(1024, 1024);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    accent.filter((l) => l.isPointLight).forEach((l) => { l.visible = false; });
+  },
+});
+</script>
+</body>
+</html>
