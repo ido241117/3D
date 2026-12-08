@@ -35,7 +35,7 @@ const TGT = [7.5, -0.6, 4.6];
 const room = {
   name: 'Mặt bằng tầng +4.600', level: '+4.600',
   meta: 'Lưới trục 15 × 8 m · bấm vào một phòng để mở trang chi tiết',
-  back: ['../', '← Trang chủ 3D'],
+  back: false,                           // trang tổng không có link quay về trang chủ 3D
   x: [0, 15], z: [0, 8], H: 3.2,
   sun: [-9, 16, 12], shadow: 4096, wallMode: 'full', lite: true,
   cam: { minDist: 11, maxDist: 42, minPolar: 0.02, maxPolar: 1.33, rotateSpeed: 0.6, damping: 0.07,

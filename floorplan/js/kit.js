@@ -884,7 +884,7 @@ KIT.ui = function (S) {
   const row = (title) => { const d = document.createElement('div'); d.className = 'row'; d.innerHTML = `<span class="lbl">${title}</span>`; return d; };
 
   hud.innerHTML = `
-    <div class="top"><a class="back" href="${R.back ? R.back[0] : 'index.html'}">${R.back ? R.back[1] : '← Mặt bằng tổng'}</a><button id="hudToggle" class="alt" title="Thu gọn">–</button></div>
+    <div class="top">${R.back === false ? '<span></span>' : `<a class="back" href="${R.back ? R.back[0] : 'index.html'}">${R.back ? R.back[1] : '← Mặt bằng tổng'}</a>`}<button id="hudToggle" class="alt" title="Thu gọn">–</button></div>
     <h1>${R.name}</h1>
     <div class="meta">${R.meta || `Tầng ${R.level} · ${fmt(R.x[1] - R.x[0])} × ${fmt(R.z[1] - R.z[0])} m theo trục · trần ${fmt(S.H)} m (đề xuất)`}</div>
     <div id="hudBody"></div>`;
