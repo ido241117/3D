@@ -23,8 +23,25 @@ button.on { background: var(--accent); color: #fff; }
 
 details { margin-top: 10px; }
 summary { cursor: pointer; font-weight: 700; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-.ref { margin-top: 6px; border-radius: 8px; border: 1px solid #cfd6dc; background-color: #fff;
-       background-image: url(../ref/mat-bang-tang-4600.png); background-repeat: no-repeat; }
+.ref { margin-top: 6px; border-radius: 8px; border: 1px solid #cfd6dc; background-color: #fff; cursor: zoom-in;
+       background-image: url(../ref/mat-bang-tang-4600-x4.webp); background-repeat: no-repeat; }
+.ref:hover { border-color: var(--accent); }
+.refHint { color: var(--muted); font-size: 11px; margin-top: 2px; }
+
+/* Hộp xem bản vẽ phóng to */
+#refBox { position: fixed; inset: 0; z-index: 50; background: rgba(20, 26, 32, .82); display: none; overflow: hidden;
+          touch-action: none; cursor: grab; user-select: none; }
+#refBox.open { display: block; }
+#refBox.drag { cursor: grabbing; }
+#refBox .stage { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0;
+                 background: #fff url(../ref/mat-bang-tang-4600.png) 0 0 / 100% 100% no-repeat; box-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
+#refBox img { display: block; width: 100%; height: 100%; pointer-events: none; }
+#refBox .mark { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 2px; pointer-events: none; }
+#refBox .bar { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; background: var(--card);
+               padding: 6px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); cursor: default; }
+#refBox .bar button { font-size: 13px; padding: 6px 11px; }
+#refBox .tip { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); color: #fff; font: 12px system-ui, sans-serif;
+               background: rgba(0, 0, 0, .45); padding: 4px 10px; border-radius: 8px; pointer-events: none; text-align: center; max-width: calc(100% - 32px); }
 details ul { margin: 2px 0 6px; padding-left: 18px; }
 details b { display: block; margin-top: 6px; }
 

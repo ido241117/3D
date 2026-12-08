@@ -876,6 +876,88 @@ KIT.exhaustFan = function (S, x, z) {
   for (let i = -3; i <= 3; i++) box(0.2, 0.004, 0.008, M(0xcfcfcf), x, S.H - 0.019, z + i * 0.025, S.ceiling).castShadow = false;
 };
 
+// ================= Xem bản vẽ phóng to =================
+// Ảnh x4 (5120×3200) phóng bằng Real-ESRGAN từ ảnh gốc 1280×800; toạ độ vẫn tính theo px của ảnh gốc.
+// Lăn chuột / chụm 2 ngón để zoom, kéo để di, bấm đúp để zoom tại chỗ, Esc để đóng.
+KIT.refViewer = function (box = [0, 0, 1280, 800]) {
+  const IW = 1280, IH = 800, MAX = 10;
+  let el = document.getElementById('refBox');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'refBox';
+    el.innerHTML = `<div class="stage"><img alt="Mặt bằng tầng +4.600" draggable="false"><div class="mark"></div></div>
+      <div class="bar"><button data-a="room" class="alt">Vùng phòng</button><button data-a="all" class="alt">Cả bản vẽ</button>
+      <button data-a="in" class="alt" title="Phóng to">+</button><button data-a="out" class="alt" title="Thu nhỏ">−</button>
+      <button data-a="close" title="Đóng (Esc)">✕</button></div>
+      <div class="tip">Lăn chuột hoặc chụm 2 ngón để zoom · kéo để di chuyển · bấm đúp để phóng tại chỗ</div>`;
+    document.body.appendChild(el);
+  }
+  const stage = el.querySelector('.stage'), img = stage.querySelector('img'), mark = stage.querySelector('.mark');
+  if (!img.src) img.src = new URL('../ref/mat-bang-tang-4600-x4.webp', import.meta.url).href;
+  let s = 1, tx = 0, ty = 0;
+  const minS = () => Math.min(innerWidth / IW, innerHeight / IH) * 0.5;
+  const apply = () => {
+    stage.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
+    mark.style.borderWidth = `${2 / s}px`;
+  };
+  const fit = ([x0, y0, x1, y1], pad = 0.88) => {
+    s = Math.min(MAX, Math.min(innerWidth / (x1 - x0), innerHeight / (y1 - y0)) * pad);
+    tx = innerWidth / 2 - (x0 + x1) / 2 * s; ty = innerHeight / 2 - (y0 + y1) / 2 * s; apply();
+  };
+  const zoomAt = (f, cx, cy) => {
+    const ns = Math.max(minS(), Math.min(MAX, s * f)); f = ns / s;
+    tx = cx - (cx - tx) * f; ty = cy - (cy - ty) * f; s = ns; apply();
+  };
+  const full = box[0] === 0 && box[1] === 0 && box[2] === IW && box[3] === IH;
+  Object.assign(mark.style, { left: box[0] + 'px', top: box[1] + 'px', width: box[2] - box[0] + 'px', height: box[3] - box[1] + 'px', display: full ? 'none' : '' });
+  el.querySelector('[data-a=room]').style.display = full ? 'none' : '';
+
+  // chỉ gắn sự kiện một lần; trạng thái của lần mở hiện tại giữ trong el._v
+  el._v = { box, fit, zoomAt, get s() { return s; }, pan(dx, dy) { tx += dx; ty += dy; apply(); } };
+  if (!el._bound) {
+    el._bound = true;
+    const V = () => el._v, close = () => el.classList.remove('open');
+    el.querySelector('.bar').onclick = (e) => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'close') close();
+      else if (a === 'room') V().fit(V().box);
+      else if (a === 'all') V().fit([0, 0, IW, IH], 0.96);
+      else V().zoomAt(a === 'in' ? 1.5 : 1 / 1.5, innerWidth / 2, innerHeight / 2);
+    };
+    el.addEventListener('wheel', (e) => { e.preventDefault(); V().zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX, e.clientY); }, { passive: false });
+    el.addEventListener('dblclick', (e) => { if (!e.target.closest('.bar')) V().zoomAt(2, e.clientX, e.clientY); });
+    const pts = new Map(); let pinch = 0;
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.bar')) return;
+      el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) pinch = dist();
+      el.classList.add('drag');
+    });
+    el.addEventListener('pointermove', (e) => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      if (pts.size === 1) V().pan(e.clientX - p.x, e.clientY - p.y);
+      p.x = e.clientX; p.y = e.clientY;
+      if (pts.size === 2) {
+        const d = dist(), [a, b] = [...pts.values()];
+        if (pinch) V().zoomAt(d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        pinch = d;
+      }
+    });
+    const up = (e) => { pts.delete(e.pointerId); pinch = 0; if (!pts.size) el.classList.remove('drag'); };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    addEventListener('keydown', (e) => {
+      if (!el.classList.contains('open')) return;
+      if (e.key === 'Escape') close();
+      else if (e.key === '+' || e.key === '=') V().zoomAt(1.5, innerWidth / 2, innerHeight / 2);
+      else if (e.key === '-') V().zoomAt(1 / 1.5, innerWidth / 2, innerHeight / 2);
+      else return;
+      e.stopImmediatePropagation();
+    }, true);
+  }
+  el.classList.add('open');
+  full ? fit(box, 0.96) : fit(box);
+};
+
 // ================= Bảng điều khiển =================
 KIT.ui = function (S) {
   const R = S.room, hud = document.getElementById('hud');
@@ -911,7 +993,8 @@ KIT.ui = function (S) {
   if (R.ref) {                                  // vùng tương ứng trên ảnh bản vẽ gốc
     const W = 250, k = W / (R.ref[2] - R.ref[0]);
     const det = document.createElement('details'); det.open = true;
-    det.innerHTML = `<summary>Đối chiếu bản vẽ</summary><div class="ref" style="width:${W}px;height:${Math.round((R.ref[3] - R.ref[1]) * k)}px;background-size:${Math.round(1280 * k)}px ${Math.round(800 * k)}px;background-position:${-Math.round(R.ref[0] * k)}px ${-Math.round(R.ref[1] * k)}px"></div>`;
+    det.innerHTML = `<summary>Đối chiếu bản vẽ</summary><div class="ref" title="Bấm để phóng to" style="width:${W}px;height:${Math.round((R.ref[3] - R.ref[1]) * k)}px;background-size:${Math.round(1280 * k)}px ${Math.round(800 * k)}px;background-position:${-Math.round(R.ref[0] * k)}px ${-Math.round(R.ref[1] * k)}px"></div><div class="refHint">Bấm vào ảnh để phóng to</div>`;
+    det.querySelector('.ref').onclick = () => KIT.refViewer(R.ref);
     body.appendChild(det);
   }
   if (R.notes) {
