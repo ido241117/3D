@@ -36,8 +36,8 @@
 
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  "three": "./js/vendor/three.module.js",
+  "three/addons/": "./js/vendor/addons/"
 } }
 </script>
 
@@ -217,7 +217,7 @@ ground.rotation.x = -Math.PI / 2; ground.position.set(7.5, -LOWER - 0.01, 4);
 
 // ================= Sàn từng phòng =================
 const ROOMS = [
-  { name: 'Phòng ngủ 3', x: [0, 3.9], z: [0, 3.5], floor: 'wood' },
+  { name: 'Phòng ngủ 3', x: [0, 3.9], z: [0, 3.5], floor: 'wood', page: 'phong-ngu-3.html' },
   { name: 'WC', x: [3.9, 5.9], z: [0, 2.2], floor: 'tile', small: true },
   { name: 'Cầu thang', x: [5.9, 10], z: [0, 2.2], floor: 'stone', noBtn: true, ly: 3.9 },
   { name: 'Hành lang', x: [3.9, 10], z: [2.2, 3.5], floor: 'stone', noBtn: true },
@@ -547,7 +547,9 @@ $('tLabel').onclick = (e) => { labels.visible = !labels.visible; e.target.textCo
 for (const r of ROOMS) {
   if (r.noBtn || r.name === 'WC') continue;
   const b = document.createElement('button'); b.className = 'alt'; b.textContent = r.name;
+  if (r.page) b.textContent += ' ↗';
   b.onclick = () => {
+    if (r.page) { location.href = r.page; return; }   // phòng đã có trang chi tiết riêng
     exitWalk();
     const span = Math.max(r.x[1] - r.x[0], r.z[1] - r.z[0]);
     flyTo(world(r.cx + span * 0.35, span * 1.25 + 2, r.cz + span * 1.0 + 1), world(r.cx, 0.4, r.cz));

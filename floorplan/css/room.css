@@ -1,0 +1,35 @@
+/* Giao diện chung cho các trang phòng */
+:root { --ink: #1d2329; --muted: #5d6873; --brand: #1f3b57; --accent: #c8873a; --card: rgba(255, 255, 255, .88); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #e6e9ed; font-family: system-ui, sans-serif; color: var(--ink); }
+canvas { display: block; }
+
+#hud { position: fixed; left: 12px; top: 12px; width: 290px; max-height: calc(100% - 24px); overflow: auto;
+       background: var(--card); backdrop-filter: blur(6px); padding: 10px 14px 12px; border-radius: 12px;
+       box-shadow: 0 6px 22px rgba(0, 0, 0, .14); font: 12px/1.5 system-ui, sans-serif; user-select: none; box-sizing: border-box; }
+#hud .top { display: flex; justify-content: space-between; align-items: center; }
+#hud .back { color: var(--brand); text-decoration: none; font-weight: 600; }
+#hud .back:hover { text-decoration: underline; }
+#hud h1 { font-size: 17px; margin: 6px 0 2px; }
+#hud .meta { color: var(--muted); }
+#hud.mini #hudBody, #hud.mini .meta { display: none; }
+#hud.mini { width: auto; }
+
+.row { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.row .lbl { width: 100%; font-weight: 700; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+button { background: var(--brand); color: #fff; border: 0; border-radius: 6px; padding: 4px 9px; cursor: pointer; font: 600 12px system-ui, sans-serif; }
+button.alt { background: #e4e9ee; color: var(--brand); }
+button.alt:hover { background: #d6dee6; }
+button.on { background: var(--accent); color: #fff; }
+
+details { margin-top: 10px; }
+summary { cursor: pointer; font-weight: 700; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.ref { margin-top: 6px; border-radius: 8px; border: 1px solid #cfd6dc; background-color: #fff;
+       background-image: url(../ref/mat-bang-tang-4600.png); background-repeat: no-repeat; }
+details ul { margin: 2px 0 6px; padding-left: 18px; }
+details b { display: block; margin-top: 6px; }
+
+.nav { margin-top: 10px; padding-top: 8px; border-top: 1px solid #dde3e8; display: flex; flex-wrap: wrap; gap: 4px; }
+.nav a, .nav span { padding: 2px 7px; border-radius: 10px; font-size: 11px; }
+.nav a { background: #e4e9ee; color: var(--brand); text-decoration: none; }
+.nav .cur { background: var(--brand); color: #fff; }
+.nav .todo { color: #9aa4ad; border: 1px dashed #c3cbd2; }
