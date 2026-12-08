@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phòng thờ – Tầng +4.600</title>
+<link rel="stylesheet" href="css/room.css" />
+</head>
+<body>
+<div id="hud"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./js/vendor/three.module.js",
+  "three/addons/": "./js/vendor/addons/"
+} }
+</script>
+
+<script type="module">
+import KIT from './js/kit.js';
+import { furnishTho, corridorExt, STAIR } from './js/rooms.js';
+
+// Phòng thờ (dưới-trái) + thông tầng + hành lang nhô ra (mo-ta-mat-bang.md mục 3.1, 3.2), đo trên ảnh phóng 3 lần.
+// Lối vào: từ đầu thang đi thẳng qua hành lang, ra dải nhô trên thông tầng (x 5 → 7,9, z 3,5 → 4,85), rẽ trái vào cạnh phải phòng thờ.
+const room = {
+  name: 'Phòng thờ', level: '+4.600',
+  meta: 'Tầng +4.600 · phòng thờ 5 × 4,5 m theo trục · thông tầng 3 × 4,5 m · trần 3,2 m (đề xuất)',
+  x: [0, 8], z: [3.5, 8], H: 3.2,
+  sun: [-4, 9, 4],
+  ref: [140, 160, 750, 560],
+  views: [
+    { name: 'Tổng quan', pos: [7.6, 6.6, 12.2], tgt: [3.6, 0, 5.8] },
+    { name: 'Từ trên', pos: [3.9, 12, 5.8], tgt: [3.9, 0, 5.75] },
+    { name: 'Từ hành lang vào', pos: [7.0, 1.6, 4.3], tgt: [2.3, 1.1, 3.9] },
+    { name: 'Trước bàn thờ', pos: [2.3, 1.5, 6.4], tgt: [2.3, 1.35, 3.6] },
+    { name: 'Nhìn xuống thông tầng', pos: [4.4, 2.4, 4.3], tgt: [6.5, -4.2, 6.6] },
+    { name: 'Từ ban công', pos: [-0.9, 1.6, 4.3], tgt: [3.2, 1.0, 5.6] },
+  ],
+  notes: [
+    ['Theo bản vẽ', [
+      'Phòng thờ x 0 → 5, z 3,5 → 8. Tường trên giáp PN3 và hành lang liền một mạch, không có cửa.',
+      'Lối vào ở cạnh phải (x = 5), đoạn z 3,5 → 4,85, giáp dải hành lang nhô ra trên thông tầng.',
+      'Cạnh phải đoạn z 4,85 → 8 giáp thông tầng, có lan can.',
+      'Khung chữ U (thảm viền) x 0,8 → 3,8, z 4,9 → 6,9; bàn trà 1,2 × 0,7 m; hai ghế bành đặt chéo quay về phía tường trên; sofa 3 chỗ z 6,85 → 7,6; hai bàn tròn kèm đèn.',
+      'Cửa 2 cánh ra ban công ở tường trái z 3,6 → 5,4; cửa sổ tường trái z 5,5 → 6,6; cửa sổ tường dưới x 2,7 → 4,9.',
+      'Thông tầng x 5 → 7,9, z 4,85 → 8 thông xuống tầng 1; tường phải là tường PN5.',
+    ]],
+    ['Thêm cho đủ', [
+      'Bàn thờ: tủ thờ 1,75 × 0,61 × 1,27 m, vách ốp gỗ, hoành phi, câu đối, bát hương, đèn thờ, lọ hoa, mâm quả, tấm chắn khói trên trần, chiếu lễ.',
+      'Ban công: lan can kính, chậu cây. Đèn trần, chậu cây góc phòng.',
+      'Phần tầng 1 dưới thông tầng (sàn, vách kính mặt tiền) chỉ để làm bối cảnh.',
+    ]],
+    ['Giả định chờ duyệt', [
+      'Bàn thờ áp tường trên (giáp PN3), cùng trục với khung chữ U và sofa (x ≈ 2,3). Bản vẽ không vẽ bàn thờ.',
+      'Dải hành lang nhô ra là sàn kính cường lực trên khung thép; bấm "Sàn nhô ra" để xem bản lát gạch.',
+      'Cạnh phòng thờ giáp thông tầng dựng lan can kính (bản vẽ là dãy ô nhỏ, có thể là con tiện).',
+    ]],
+  ],
+};
+
+const S = KIT.stage(room);
+const { box, mat, M } = KIT;
+const { FLOOR_BELOW } = STAIR;
+
+// --- Sàn
+KIT.floor(S, { x: [0.1, 4.95], z: [3.55, 7.9], kind: 'planksDark', slabBox: [-0.1, 4.95, 3.45, 8.1] });
+KIT.floor(S, { x: [3.87, 7.9], z: [2.17, 3.45], kind: 'stone', rough: 0.3, slabBox: [3.82, 7.95, 2.12, 3.45] });   // một đoạn hành lang
+KIT.floor(S, { x: [5.05, 7.9], z: [3.6, 7.9], kind: 'stone', rough: 0.3, y: FLOOR_BELOW, slab: false, ceiling: false });
+KIT.rug(S, { x: 6.5, z: 6.0, w: 1.6, d: 2.2, y: FLOOR_BELOW, colors: ['#c99a92', '#7d4a40', '#e2c4b8'] });
+KIT.plant(S, { x: 5.6, z: 7.4, s: 1.6, seed: 21 }).position.y = FLOOR_BELOW;
+// ban công trái
+KIT.floor(S, { x: [-1.3, -0.1], z: [3.6, 6.5], kind: 'balcony', y: -0.03, rough: 0.5, slabBox: [-1.35, -0.1, 3.55, 6.55], ceiling: false });
+KIT.railing(S, [[-0.1, 3.6], [-1.3, 3.6], [-1.3, 6.5], [-0.1, 6.5]], { y: -0.03 });
+KIT.plant(S, { x: -0.7, z: 4.1, s: 1.1, seed: 22 }); KIT.plant(S, { x: -0.7, z: 6.0, s: 0.9, seed: 23 });
+
+// --- Tường
+KIT.walls(S, [
+  { a: [-1.6, 3.5], b: [5, 3.5], t: 0.1 },                         // giáp PN3 + hành lang, kéo ra làm mép ban công
+  { a: [0, 3.5], b: [0, 8], t: 0.2, ops: [
+    { type: 'door', from: 3.6, to: 5.4, swing: 'out', open: 75, leaves: [{ hinge: 3.6, end: 4.5 }, { hinge: 5.4, end: 4.5 }] },
+    { type: 'window', from: 5.5, to: 6.6, curtain: true, curtainMat: KIT.fab('#c7b291', 94) },
+  ] },
+  { a: [0, 8], b: [5, 8], t: 0.2, ops: [{ type: 'window', from: 2.7, to: 4.9, curtain: true, curtainMat: KIT.fab('#c7b291', 95) }] },
+  { a: [5, 8], b: [8, 8], t: 0.2, ops: [{ type: 'window', from: 5.15, to: 7.85, sill: 0.05, head: 2.9 }] },   // vách kính thông tầng
+  { a: [8, 3.5], b: [8, 8], t: 0.2, y0: FLOOR_BELOW, ops: [{ type: 'window', from: 7.25, to: 7.85 }] },        // tường PN5
+  { a: [3.82, 2.12], b: [5.84, 2.12], t: 0.1, tile: 'wallTile', tileFace: 'out',
+    ops: [{ type: 'door', from: 4.88, to: 5.66, hinge: 5.66, swing: 'out', open: 85 }] },                         // WC chung (bối cảnh)
+]);
+KIT.columns(S, [[0, 3.5], [5, 3.5], [0, 8], [5, 8]]);
+KIT.railing(S, [[6.9, 2.12], [7.9, 2.12]]);                         // mép giếng thang; bậc 21 ra hành lang ở x 5,89 → 6,9
+
+// --- Ống thông tầng xuống tầng 1 (bối cảnh): mép sàn quanh lỗ, vách kính mặt tiền tầng 1
+const facade = M(0xeae5db, { roughness: 0.92 }), darkGlass = M(0x2c3a44, { roughness: 0.08, metalness: 0.4 });
+box(0.12, -0.3 - FLOOR_BELOW, 4.4, facade, 4.99, FLOOR_BELOW, 5.75, S.scene);
+box(2.9, -0.3 - FLOOR_BELOW, 0.12, facade, 6.45, FLOOR_BELOW, 3.49, S.scene);
+box(3.0, 0.35, 0.2, facade, 6.5, FLOOR_BELOW, 8.0, S.scene);
+box(3.0, 0.45, 0.2, facade, 6.5, -0.45, 8.0, S.scene);
+box(2.9, -0.45 - FLOOR_BELOW - 0.35, 0.03, darkGlass, 6.5, FLOOR_BELOW + 0.35, 8.0, S.scene);
+for (const x of [5.05, 6.5, 7.95]) box(0.05, -0.45 - FLOOR_BELOW - 0.35, 0.06, mat.alu, x, FLOOR_BELOW + 0.35, 8.0, S.scene);
+
+// --- Nội thất, hành lang nhô ra + lan can: js/rooms.js (dùng chung với mặt bằng tổng)
+furnishTho(S);
+const ext = corridorExt(S);
+KIT.switchPlate(S, { x: 4.85, z: 3.55, rot: 0 });
+KIT.ac(S, { x: 0.1, z: 7.2, rot: Math.PI / 2 });
+
+KIT.ui(S);
+S.button('Sàn nhô ra: kính', (b) => {
+  const glass = !ext.glass.visible;
+  ext.glass.visible = glass; ext.solid.visible = !glass;
+  b.textContent = glass ? 'Sàn nhô ra: kính' : 'Sàn nhô ra: gạch';
+});
+
+S.start();
+</script>
+</body>
+</html>

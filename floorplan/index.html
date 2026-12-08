@@ -27,7 +27,7 @@
 <script type="module">
 import * as THREE from 'three';
 import KIT from './js/kit.js';
-import { furnishPN3, furnishWC, furnishPN4, balconyPN4, furnishPN5, furnishThoTam, stairs, STAIR } from './js/rooms.js';
+import { furnishPN3, furnishWC, furnishPN4, balconyPN4, furnishPN5, furnishTho, corridorExt, stairs, STAIR } from './js/rooms.js';
 
 // Mặt bằng tầng +4.600 – trang xem từ bên ngoài: kéo xoay quanh nhà, bấm vào phòng để mở trang chi tiết.
 // Nội thất lấy chung từ js/rooms.js nên giống hệt các trang phòng. Tường khai một lần cho cả tầng ở đây.
@@ -61,8 +61,9 @@ const room = {
       'Nội thất các phòng lấy chung với trang chi tiết.',
       'Mái đua tầng dưới theo nét đứt quanh phòng thờ; giàn pergola và cây theo phần vẽ ngoài trục.',
     ]],
-    ['Tạm / giả định', [
-      'Phòng thờ dựng tạm: tủ thờ áp tường trên, bộ sofa theo nét vẽ. Lối vào giả định qua dải sàn kính ở đầu thông tầng.',
+    ['Giả định chờ duyệt', [
+      'Cầu thang một vế từ tầng 1 lên tầng 2, ra hành lang ở bậc 21; hành lang nhô ra trên thông tầng (dải gạch chéo) dẫn sang phòng thờ.',
+      'Dải hành lang nhô ra dựng bằng sàn kính trên khung thép; bàn thờ áp tường trên của phòng thờ.',
       'Khối tầng dưới, cửa tầng dưới, sân và cây cảnh chỉ để làm bối cảnh, không theo bản vẽ.',
     ]],
   ],
@@ -139,9 +140,8 @@ const floors = [
 ];
 for (const [x, z, kind] of floors) KIT.floor(S, { x, z, kind, slab: false, ceiling: false });
 KIT.floor(S, { x: [13.0, 14.9], z: [3.98, 6.4], kind: 'tile', y: 0.003, slab: false, ceiling: false });
-// dải sàn kính ở đầu thông tầng (ký hiệu gạch chéo trên bản vẽ)
-box(2.85, 0.03, 1.25, M(0xcfe6ef, { transparent: true, opacity: 0.35, roughness: 0.05, depthWrite: false }), 6.475, -0.03, 4.175, S.scene).castShadow = false;
-for (const [w, d, x, z] of [[2.85, 0.04, 6.475, 3.55], [2.85, 0.04, 6.475, 4.8], [0.04, 1.25, 5.05, 4.175], [0.04, 1.25, 7.9, 4.175]]) box(w, 0.05, d, mat.alu, x, -0.05, z, S.scene);
+// hành lang nhô ra trên thông tầng (dải gạch chéo), kèm lan can quanh thông tầng: js/rooms.js
+corridorExt(S);
 // ban công trái (phòng thờ)
 KIT.floor(S, { x: [-1.3, -0.1], z: [3.6, 6.5], kind: 'balcony', y: -0.03, rough: 0.5, slabBox: [-1.35, -0.1, 3.55, 6.55], ceiling: false });
 KIT.railing(S, [[-0.1, 3.6], [-1.3, 3.6], [-1.3, 6.5], [-0.1, 6.5]], { y: -0.03 });
@@ -151,7 +151,6 @@ KIT.plant(S, { x: -0.7, z: 4.1, s: 1.1, seed: 22 }); KIT.plant(S, { x: -0.7, z: 
 // Mỗi nhóm dựng theo "bên trong" của phòng tương ứng (KIT.sub) để cửa mở đúng chiều, len chân tường đúng mặt.
 const inPN3 = KIT.sub(S, [0, 3.82], [0, 3.5]), inWC = KIT.sub(S, [3.82, 5.84], [0, 2.12]);
 const inPN4 = KIT.sub(S, [10, 15], [0, 3.5]), inPN5 = KIT.sub(S, [8, 15], [3.5, 8]), inWC5 = KIT.sub(S, [12.95, 15], [3.93, 6.45]);
-const inTho = KIT.sub(S, [0, 5], [3.5, 8]);
 KIT.walls(S, [                                        // tường ngoài: bên trong là tâm cả tầng
   { a: [0, 0], b: [15, 0], t: 0.2, ops: [
     { type: 'window', from: 3.95, to: 4.75, sill: 1.6, head: 2.2 },
@@ -198,11 +197,10 @@ KIT.walls(inWC5, [
   { a: [12.95, 3.93], b: [12.95, 6.45], t: 0.1, tile: 'wallTile' },
   { a: [12.95, 6.45], b: [15, 6.45], t: 0.1, tile: 'wallTile', ops: [{ type: 'door', from: 13.55, to: 14.25, hinge: 14.25, swing: 'in', open: 85 }] },
 ]);
-KIT.railing(inTho, [[5, 7.9], [5, 4.8], [7.9, 4.8]]);     // lan can quanh thông tầng
 KIT.columns(S, [[0, 0], [5, 0.03], [10, 0], [15, 0], [0, 3.5], [5, 3.5], [10, 3.5], [15, 3.5], [0, 8], [5, 8], [10, 8], [15, 8]]);
 
 // ================= Nội thất (chung với trang phòng) =================
-furnishPN3(S); furnishWC(S); furnishPN4(S); balconyPN4(S); furnishPN5(S); furnishThoTam(S);
+furnishPN3(S); furnishWC(S); furnishPN4(S); balconyPN4(S); furnishPN5(S); furnishTho(S);
 stairs(S);
 
 // ================= Pergola, bồn cây, cây trong sân =================
@@ -247,9 +245,9 @@ const PICK = [
   { name: 'WC chung', x: [3.87, 5.79], z: [0.1, 2.07], page: 'wc-chung.html', small: true },
   { name: 'Cầu thang', x: [5.89, 9.95], z: [0.1, 2.12], page: 'cau-thang.html' },
   { name: 'Phòng ngủ 4', x: [10.05, 14.9], z: [0.1, 3.45], page: 'phong-ngu-4.html' },
-  { name: 'Hành lang', x: [3.87, 9.95], z: [2.17, 3.45], small: true },
-  { name: 'Phòng thờ', x: [0.1, 4.95], z: [3.55, 7.9], todo: 'đang chờ duyệt lối vào và bàn thờ' },
-  { name: 'Thông tầng', x: [5.05, 7.9], z: [3.55, 7.9], small: true },
+  { name: 'Hành lang', x: [3.87, 9.95], z: [2.17, 3.45], page: 'cau-thang.html', small: true },
+  { name: 'Phòng thờ', x: [0.1, 4.95], z: [3.55, 7.9], page: 'phong-tho.html' },
+  { name: 'Thông tầng', x: [5.05, 7.9], z: [3.6, 7.9], page: 'phong-tho.html', small: true },
   { name: 'Phòng ngủ 5', x: [8.1, 14.9], z: [3.55, 7.9], page: 'phong-ngu-5.html' },
 ];
 const hiMat = new THREE.MeshBasicMaterial({ color: 0x3d8bfd, transparent: true, opacity: 0.22, depthWrite: false });

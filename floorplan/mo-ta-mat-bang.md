@@ -52,17 +52,17 @@ Quy ước trong file này:
   - Bậc 17 và 19 là bậc thẳng ở cạnh trái, đi từ trên xuống.
   - Bậc 21 có mũi tên, ở góc dưới-trái, là chỗ thang ra hành lang.
 - Có nét cắt chéo ở cạnh trên (ngang bậc 11), tức là thang tiếp tục lên tầng trên.
-- Cách đọc khi dựng 3D (chờ duyệt):
-  - Bậc 1 → 21 là vế đi từ tầng dưới (±0,000) lên tầng này (+4,600), tới nơi ở bậc 21. Mỗi bậc cao ≈ 0,219 m.
-  - Phần từ bậc 1 tới nét cắt là vế đi tiếp lên tầng trên. Vế này bắt đầu ở góc dưới-phải, cùng mặt bằng với vế dưới.
-  - Mép hành lang phía trên giếng thang (x 6,9 → 8,95) cần lan can.
+- **Đã duyệt:** thang chữ U chỉ có một vế, đi từ tầng 1 (±0,000) lên tầng 2 (+4,600). **Không có tầng 3**, không có vế lên tiếp.
+  - Bậc 1 ở góc dưới-phải (trên sàn tầng 1), lên tới bậc 21 ở góc dưới-trái là ra hành lang. Mỗi bậc cao ≈ 0,219 m.
+  - Nét cắt chéo ở cạnh trên không dựng thành vế lên. Phía trên thang là trần tầng 2.
+  - Mép hành lang phía trên giếng thang và trên vế đầu (x 6,9 → 9,95) cần lan can.
 
 ### 2.4 Hành lang
 - Dải nằm ngang z ≈2,2 → 3,5, chạy từ x ≈3,85 đến 10.
 - Hành lang nối cửa Phòng ngủ 3, cửa WC chung, đầu thang, cửa Phòng ngủ 4 và cửa Phòng ngủ 5.
 - **Cạnh dưới của hành lang:**
   - Đoạn x 0 → 5 là tường đặc của Phòng thờ. Tường này không có cửa.
-  - Đoạn x 5 → 8 **không có tường**. Chỗ này chỉ có một nét mảnh, giáp dải gạch chéo của thông tầng. Có thể là lan can hoặc mép sàn.
+  - Đoạn x 5 → 8 **không có tường**. **Đã duyệt:** hành lang nhô ra một chút trên thông tầng (dải gạch chéo, x 5 → 7,9, z 3,5 → 4,85), rồi mở sang cạnh phải của Phòng thờ.
   - Đoạn x 8 → 10 là tường trên của Phòng ngủ 5, có cửa đi.
 
 ### 2.5 Phòng ngủ 4 (góc trên-phải)
@@ -83,9 +83,7 @@ Quy ước trong file này:
 
 ### 3.1 Phòng thờ (dưới-trái)
 - Vị trí: x 0 → 5, z 3,5 → 8 (5 × 4,5 m).
-- **Lối vào:** tường trên (giáp hành lang) liền một mạch, **không có cửa**. Các lối có thể đi vào:
-  - Cửa ra ban công trái.
-  - Cạnh phải (x = 5), đoạn z 3,5 → ≈4,8, chỗ giáp dải gạch chéo. Đoạn này không vẽ lan can (xem câu hỏi 1).
+- **Lối vào (đã duyệt):** tường trên (giáp hành lang) liền một mạch, không có cửa. Đi từ đầu thang qua hành lang, ra dải hành lang nhô trên thông tầng, vào cạnh phải (x = 5) đoạn z 3,5 → ≈4,85.
 - Đồ đạc (theo đúng nét vẽ):
   - Một khung viền gạch chéo hình chữ U, mở ở phía dưới, có trụ nhỏ ở các góc. Khung nằm khoảng x 0,8 → 3,8, z ≈ 4,9 → 6,9.
   - Giữa khung có một bàn chữ nhật.
@@ -98,7 +96,7 @@ Quy ước trong file này:
 
 ### 3.2 Thông tầng (dưới-giữa)
 - Vị trí: x 5 → ≈8, z 3,5 → 8.
-- Phần trên (z ≈ 3,6 → 4,8) là dải gạch chéo song song, thưa. Kiểu gạch này thường là ký hiệu **kính** trong bản vẽ, nên có thể là sàn kính hoặc mái kính lấy sáng.
+- Phần trên (z ≈ 3,6 → 4,85) là dải gạch chéo song song, thưa. **Đã duyệt:** đây là phần hành lang nhô ra, đi được, nối sang Phòng thờ. Kiểu gạch này thường là ký hiệu kính nên đang dựng sàn kính (chờ duyệt vật liệu, câu 3).
 - Phần còn lại (z ≈ 4,8 → 8) là ô có dấu X, tức khoảng trống thông xuống tầng dưới.
 - **Cạnh phải:** tường dày ngăn với Phòng ngủ 5, ở x ≈ 8.
   - Tường chạy từ z = 3,5 xuống tới z ≈ 7,25. Đầu trên của tường nằm sát hành lang (x ≈ 8, z = 3,5), lệch khỏi trục, và vẽ gạch chéo chứ không phải ô cột đen. Đó là đầu tường, không phải cột.
@@ -145,11 +143,9 @@ Quy ước trong file này:
 
 ## 5. Chỗ chưa rõ, cần anh xác nhận
 
-1. **Lối vào Phòng thờ:** tôi đoán đi từ hành lang qua dải gạch chéo (sàn kính ở đầu thông tầng), rồi vào cạnh phải của phòng. Đúng không? Hay chỉ vào được từ ban công?
-2. **Bàn thờ:** Phòng thờ vẽ bộ sofa tiếp khách và khung gạch chéo hình chữ U, không thấy bàn thờ.
-   - Khung chữ U là bục thờ, khung gỗ trang trí, hay thảm?
-   - Có cần thêm bàn thờ áp tường không? Nếu có thì đặt ở tường nào?
-3. **Dải gạch chéo** ở đầu Thông tầng: sàn kính đi được, hay mái kính không đi được?
+1. ~~Lối vào Phòng thờ~~ (đã trả lời): đi từ hành lang qua dải hành lang nhô ra trên thông tầng.
+2. **Bàn thờ:** đang dựng tủ thờ áp tường trên (giáp PN3), cùng trục với khung chữ U và sofa (x ≈ 2,3), hai ghế bành quay chéo về bàn thờ. Đặt vậy được không? Khung chữ U đang dựng là thảm viền.
+3. **Dải hành lang nhô ra** (đã trả lời là đi được): lát kính hay lát gạch giống hành lang? Đang dựng sàn kính, trang có nút xem bản lát gạch.
 4. **Cạnh giữa Phòng thờ và Thông tầng:** lan can con tiện hay vách kính?
 5. **Ký hiệu bầu dục kèm vòi** ở khu thay đồ master là chậu rửa, bàn trang điểm hay thứ khác?
 6. **Pergola và cây** có dựng trong mô hình 3D tầng này không, hay bỏ vì thuộc tầng dưới?

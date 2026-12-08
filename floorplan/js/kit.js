@@ -14,9 +14,9 @@ export default KIT;
 KIT.ROOMS = [
   { name: 'Phòng ngủ 3', file: 'phong-ngu-3.html' },
   { name: 'WC chung', file: 'wc-chung.html' },
-  { name: 'Cầu thang', file: 'cau-thang.html' },
+  { name: 'Cầu thang – hành lang', file: 'cau-thang.html' },
   { name: 'Phòng ngủ 4', file: 'phong-ngu-4.html' },
-  { name: 'Phòng thờ', file: null },
+  { name: 'Phòng thờ', file: 'phong-tho.html' },
   { name: 'Phòng ngủ 5', file: 'phong-ngu-5.html' },
 ];
 
