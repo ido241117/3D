@@ -5,7 +5,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { perfGuard } from './perf.js';
+import { perfGuard, blockPage } from './perf.js';
 
 const KIT = {};
 export default KIT;
@@ -234,7 +234,10 @@ Object.assign(KIT, { box, rbox, cyl, group, add, drapeGeo });
 
 // ================= Sân khấu: renderer, camera, đèn, vòng lặp =================
 KIT.stage = function (room) {
-  const renderer = new T.WebGLRenderer({ antialias: true });
+  // xin GPU mạnh: laptop 2 card, vài trình duyệt sẽ chuyển sang card rời
+  let renderer;
+  try { renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+  catch (e) { blockPage({ noWebgl: true }); throw e; }        // không có WebGL: hiện hướng dẫn thay vì trang trắng
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = T.ACESFilmicToneMapping;
