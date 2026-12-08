@@ -123,11 +123,11 @@ ground.rotation.x = -Math.PI / 2; ground.position.y = -2.6; ground.receiveShadow
 scene.add(ground);
 
 // ---------- Vật liệu: sơn màu theo bộ phận (mat từ carve.js) + vảy sinh trong shader ----------
-// thứ tự mat: skin, crest, horn, tooth, eye, iris, pupil, mouth, belly (trùng MAT trong sdf.js)
+// thứ tự mat: skin, crest, horn, tooth, eye, iris, pupil, mouth, belly, scale (trùng MAT trong sdf.js)
 const PALETTES = [
-  ['Sơn màu', [0x6e7a44, 0x8f3f26, 0xa8705a, 0xeee4cc, 0xa8642a, 0xd69a3a, 0x1a120e, 0x5c1d18, 0xb59464]],
-  ['Son thếp', [0x8e2a1f, 0xc59a3c, 0xd6b25a, 0xf2e8d2, 0xe8dcb0, 0xb8861e, 0x1a120e, 0x4a1410, 0xc8a050]],
-  ['Ngà trơn', [0xe8e0d0, 0xe8e0d0, 0xe8e0d0, 0xf4eee2, 0xe8e0d0, 0xe8e0d0, 0x3a332b, 0x9a8f80, 0xe8e0d0]],
+  ['Sơn màu', [0x6e7a44, 0x8f3f26, 0xa8705a, 0xeee4cc, 0xa8642a, 0xd69a3a, 0x1a120e, 0x5c1d18, 0xb59464, 0x6e7a44]],
+  ['Son thếp', [0x8e2a1f, 0xc59a3c, 0xd6b25a, 0xf2e8d2, 0xe8dcb0, 0xb8861e, 0x1a120e, 0x4a1410, 0xc8a050, 0x8e2a1f]],
+  ['Ngà trơn', [0xe8e0d0, 0xe8e0d0, 0xe8e0d0, 0xf4eee2, 0xe8e0d0, 0xe8e0d0, 0x3a332b, 0x9a8f80, 0xe8e0d0, 0xe8e0d0]],
 ];
 let palI = 0;
 const skin = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0, vertexColors: true, envMapIntensity: 0.7 });
@@ -167,6 +167,9 @@ skin.onBeforeCompile = (sh) => {
           float blot = smoothstep(0.45, 0.75, fbm(vP * 1.6 + 4.0));
           diffuseColor.rgb *= mix(vec3(1.0), vec3(1.35, 0.72, 0.55), blot * 0.75);
           diffuseColor.rgb *= 0.62 + 0.45 * scaleH;
+        } else if (matId == 9.0) {                       // vảy cổ đã tạc khối: chỉ thêm vệt loang
+          float blot = smoothstep(0.45, 0.75, fbm(vP * 1.6 + 4.0));
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(1.3, 0.75, 0.6), blot * 0.6);
         } else if (matId == 1.0 || matId == 2.0) {       // mào, sừng, vây: vân dọc nhẹ, sẫm dần ở chân
           diffuseColor.rgb *= 0.85 + 0.3 * fbm(vP * vec3(3.0, 9.0, 3.0));
         } else if (matId == 8.0) {
@@ -179,14 +182,15 @@ skin.onBeforeCompile = (sh) => {
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (scaleH > 0.0) normal = bumpN(-vViewPosition, normal, scaleH * 0.012);`);
 };
-// Màu đỉnh = màu bộ phận × AO (khe chạm tối hơn)
+// Màu đỉnh = màu bộ phận (mép sau vảy ngả sang màu mào theo tint) × AO (khe chạm tối hơn)
 const parts = [];
 function paint() {
-  const pal = PALETTES[palI][1].map(h => new THREE.Color(h));
+  const pal = PALETTES[palI][1].map(h => new THREE.Color(h)), c = new THREE.Color();
   for (const g of parts) {
     const ao = g.userData.ao, mat = g.userData.mat, col = g.attributes.color.array;
     for (let i = 0; i < mat.length; i++) {
-      const c = pal[mat[i]], a = Math.pow(ao[i * 3], 0.85);
+      const a = Math.pow(ao[i * 3], 0.85);
+      c.copy(pal[mat[i]]).lerp(pal[1], ao[i * 3 + 1] * 0.5);
       col[i * 3] = c.r * a; col[i * 3 + 1] = c.g * a; col[i * 3 + 2] = c.b * a;
     }
     g.attributes.color.needsUpdate = true;
@@ -195,7 +199,7 @@ function paint() {
 }
 applyLights(0);
 
-// ---------- Dựng mesh: ba phần tạc song song trong Web Worker ----------
+// ---------- Dựng mesh: năm phần tạc song song trong Web Worker ----------
 const PIVOT = new THREE.Vector3(-0.45, -0.85, 0);   // khớp hàm, trùng với carve.js
 function carve(part) {
   return new Promise((ok, fail) => {
@@ -227,11 +231,11 @@ dragon.position.set(-0.3, -2.6 + 5.9 * 0.6, 0);
 scene.add(dragon);
 let jaw = null;
 const t0 = performance.now();
-Promise.all(['head', 'jaw', 'neck', 'tail'].map(carve)).then(([h, j, n, tl]) => {
+Promise.all(['head', 'jaw', 'neck', 'tail', 'hair'].map(carve)).then(([h, j, n, tl, hr]) => {
   const head = toMesh(h);
   jaw = new THREE.Group(); jaw.position.copy(PIVOT);
   jaw.add(toMesh(j, PIVOT.clone().negate()));
-  head.add(jaw);
+  head.add(jaw, toMesh(hr));   // râu + bờm đi theo đầu
   dragon.add(head, toMesh(n), toMesh(tl));
   paint();
   let tris = 0; dragon.traverse(o => { if (o.isMesh) tris += o.geometry.index.count / 3; });

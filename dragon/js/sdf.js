@@ -54,21 +54,23 @@ export function local(e, f) {
 // ---------- Bộ tạc ----------
 // Chất liệu: mỗi thao tác mang số hiệu mat (S.mat lúc thêm). Khối đắp nào trội ở ô nào thì ô đó mang mat của nó;
 // khối khoét chỉ đổi mat khi có S.cut (vd. lòng miệng), còn rãnh trang trí giữ mat của bề mặt.
-export const MAT = { skin: 0, crest: 1, horn: 2, tooth: 3, eye: 4, iris: 5, pupil: 6, mouth: 7, belly: 8 };
+export const MAT = { skin: 0, crest: 1, horn: 2, tooth: 3, eye: 4, iris: 5, pupil: 6, mouth: 7, belly: 8, scale: 9 };
 export class Sculpt {
   constructor() { this.ops = []; this.mat = MAT.skin; this.cut = -1; }
   // bb = [x0, y0, z0, x1, y1, z1]; k = độ hoà mềm; mirror = nhân đôi đối xứng qua mặt z = 0
   add(dist, bb, k = 0, mirror = false) { this.ops.push({ dist, bb, k, sub: false, mirror, mat: this.mat }); return this; }
   sub(dist, bb, k = 0, mirror = false) { this.ops.push({ dist, bb, k, sub: true, mirror, mat: this.cut }); return this; }
   // Chuỗi nón tròn nối các điểm; rad là số, mảng hoặc hàm r(t)
-  chain(pts, rad, { k = 0, sub = false, mirror = false } = {}) {
+  chain(pts, rad, { k = 0, sub = false, mirror = false, track = false } = {}) {
     const n = pts.length;
     const rads = pts.map((_, i) => typeof rad === 'function' ? rad(i / (n - 1)) : Array.isArray(rad) ? rad[i] : rad);
     const bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
     pts.forEach((p, i) => { for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], p[a] - rads[i]); bb[a + 3] = Math.max(bb[a + 3], p[a] + rads[i]); } });
-    this.ops.push({ pts, rads, bb, k, sub, mirror, mat: sub ? this.cut : this.mat });
+    this.ops.push({ pts, rads, bb, k, sub, mirror, track, mat: sub ? this.cut : this.mat });
     return this;
   }
+  // Đắp nổi bề mặt: f -= fn(x, y, z, t) trong dải |f| < band quanh mặt; t = tham số dọc chain có track gần nhất
+  displace(fn, bb, band = 0.12) { this.ops.push({ disp: fn, bb, band, k: 0 }); return this; }
 
   build(cell, pad = 0.12) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -105,12 +107,22 @@ export class Grid {
   }
   run(o, zs) {
     const { lo, cell, nx, ny, f } = this, m = o.k + 2 * cell;
+    if (o.disp) {
+      const [i0, j0, k0, i1, j1, k1] = this.range(o.bb, cell), T = this.T;
+      for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const idx = i + nx * (j + ny * k);
+        if (f[idx] > -o.band && f[idx] < o.band) f[idx] -= o.disp(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell, T ? T[idx] : 0);
+      }
+      return;
+    }
     const bb = zs > 0 ? o.bb : [o.bb[0], o.bb[1], -o.bb[5], o.bb[3], o.bb[4], -o.bb[2]];
     const [i0, j0, k0, i1, j1, k1] = this.range(bb, m);
     let src;   // hàm lấy khoảng cách tại ô (chain dùng mảng tạm)
     if (o.pts) {
       const pts = zs > 0 ? o.pts : o.pts.map(p => [p[0], p[1], -p[2]]);
       const tmp = this.tmp ||= new Float32Array(f.length);
+      const tt = o.track ? (this.tt ||= new Float32Array(f.length)) : null;
+      if (tt) this.T ||= new Float32Array(f.length);
       for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) tmp.fill(FAR, i0 + nx * (j + ny * k), i1 + 1 + nx * (j + ny * k));
       for (let s = 0; s < pts.length - 1; s++) {
         const a = pts[s], b = pts[s + 1], ra = o.rads[s], rb = o.rads[s + 1], R = Math.max(ra, rb);
@@ -125,7 +137,7 @@ export class Grid {
               const px = lo[0] + i * cell - a[0];
               const h = clamp((px * bx + py * by + pz * bz) / bl, 0, 1);
               const d = Math.hypot(px - bx * h, py - by * h, pz - bz * h) - (ra + (rb - ra) * h);
-              if (d < tmp[row + i]) tmp[row + i] = d;
+              if (d < tmp[row + i]) { tmp[row + i] = d; if (tt) tt[row + i] = (s + h) / (pts.length - 1); }
             }
           }
         }
@@ -141,6 +153,7 @@ export class Grid {
           const idx = row + i;
           const d = src ? src(idx) : dist(lo[0] + i * cell, y, z);
           if (o.sub ? (o.mat >= 0 && -d > f[idx]) : d < f[idx]) this.m[idx] = o.mat;
+          if (o.track) this.T[idx] = this.tt[idx];
           f[idx] = o.sub ? -smin(-f[idx], d, o.k) : smin(f[idx], d, o.k);
         }
       }
@@ -210,7 +223,7 @@ export class Grid {
       let occ = 0;
       for (const [s, w] of STEPS) occ += w * clamp((s - this.sample(x + gx * s, y + gy * s, z + gz * s)) / s, 0, 1);
       const a = clamp(1 - 1.1 * occ, 0.3, 1);
-      ao[q * 3] = ao[q * 3 + 1] = ao[q * 3 + 2] = a;
+      ao[q * 3] = a;   // kênh 0: AO; kênh 1: độ ngả màu (carve.js tự đặt), kênh 2 bỏ trống
     }
     return { position: new Float32Array(pos), normal: nor, color: ao, mat: new Uint8Array(mat), index: new Uint32Array(idx) };
   }
