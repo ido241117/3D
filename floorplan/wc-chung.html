@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WC chung – Tầng +4.600</title>
+<link rel="stylesheet" href="css/room.css" />
+</head>
+<body>
+<div id="hud"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./js/vendor/three.module.js",
+  "three/addons/": "./js/vendor/addons/"
+} }
+</script>
+
+<script type="module">
+import KIT from './js/kit.js';
+
+// WC chung – giữa Phòng ngủ 3 và cầu thang (mo-ta-mat-bang.md mục 2.2), đo lại trên ảnh phóng 5 lần.
+// Trục tường: trái x = 3,82, phải x = 5,84 (tường 0,1 m); trên z = 0 (tường ngoài 0,2 m); dưới z = 2,12.
+const room = {
+  name: 'WC chung', level: '+4.600',
+  x: [3.82, 5.84], z: [0, 2.12], H: 3.2,
+  sun: [-2, 9, -4],
+  ref: [465, 28, 612, 192],
+  views: [
+    { name: 'Tổng quan', pos: [7.0, 4.0, 4.4], tgt: [4.8, 0.6, 1.0] },
+    { name: 'Từ trên', pos: [4.83, 6.4, 1.08], tgt: [4.83, 0, 1.06] },
+    { name: 'Từ cửa', pos: [5.4, 1.6, 1.9], tgt: [4.3, 0.9, 0.5] },
+    { name: 'Góc lavabo', pos: [4.35, 1.6, 1.85], tgt: [5.5, 1.0, 0.3] },
+  ],
+  notes: [
+    ['Theo bản vẽ', [
+      'Lọt lòng ≈ 1,92 × 1,97 m.',
+      'Góc trên-trái: tắm đứng, vách kính vát góc từ (4,39; 1,21) tới (4,9; 0,7), cạnh phải thẳng ở x = 4,9.',
+      'Bồn cầu áp tường trái, tâm z ≈ 1,69, quay sang phải.',
+      'Lavabo góc trên-phải (mặt bàn sâu ≈ 0,55 m), cột ở trục x = 5 lấn vào góc.',
+      'Cửa đi tường dưới x ≈ 4,88 → 5,66 (0,78 m), bản lề bên phải, mở vào WC.',
+    ]],
+    ['Thêm cho đủ', [
+      'Ốp gạch tường kịch trần, gương, tủ dưới lavabo, sen tay, thanh treo khăn, quạt hút.',
+    ]],
+    ['Giả định chờ duyệt', [
+      'Cửa sổ thông gió nhỏ trên khu tắm (x 3,95 → 4,75, bệ 1,6 m): bản vẽ không rõ tường trên có cửa sổ ở đâu.',
+      'Mặt bàn lavabo bắt đầu từ x ≈ 5,11 để tránh cột.',
+    ]],
+  ],
+};
+
+const S = KIT.stage(room);
+
+KIT.floor(S, { x: [3.87, 5.79], z: [0.1, 2.07], kind: 'tile', rough: 0.25 });
+KIT.walls(S, [
+  { a: [3.82, 0], b: [5.84, 0], t: 0.2, tile: 'wallTile', ops: [{ type: 'window', from: 3.95, to: 4.75, sill: 1.6, head: 2.2 }] },
+  { a: [3.82, 0], b: [3.82, 2.12], t: 0.1, tile: 'wallTile' },
+  { a: [5.84, 0], b: [5.84, 2.12], t: 0.1, tile: 'wallTile' },
+  { a: [3.82, 2.12], b: [5.84, 2.12], t: 0.1, tile: 'wallTile', ops: [{ type: 'door', from: 4.88, to: 5.66, hinge: 5.66, swing: 'in', open: 85 }] },
+]);
+KIT.columns(S, [[5, 0.03]]);
+
+// --- Theo bản vẽ
+KIT.shower(S, {
+  tray: [[3.87, 0.1], [4.9, 0.1], [4.9, 0.7], [4.39, 1.21], [3.87, 1.21]],
+  glass: [[4.9, 0.19, 4.9, 0.7], [4.9, 0.7, 4.39, 1.21]],
+  head: [4.12, 0.4],
+  mixer: { x: 3.87, z: 0.78, rot: Math.PI / 2 },
+});
+KIT.toilet(S, { x: 3.87 + 0.335, z: 1.69, rot: Math.PI / 2 });
+KIT.vanity(S, { x: 5.45, z: 0.375, w: 0.68, d: 0.55, bx: -0.06 });
+
+// --- Thêm cho đủ
+KIT.towelBar(S, { x: 5.79, z: 1.25, rot: -Math.PI / 2, y: 1.3, w: 0.5 });
+KIT.exhaustFan(S, 4.4, 0.6);
+KIT.ceilingLight(S, 5.0, 1.35);
+
+KIT.ui(S);
+S.start();
+</script>
+</body>
+</html>

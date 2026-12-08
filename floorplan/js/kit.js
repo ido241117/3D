@@ -12,11 +12,11 @@ export default KIT;
 // Danh sách phòng của tầng; file = null là chưa dựng
 KIT.ROOMS = [
   { name: 'Phòng ngủ 3', file: 'phong-ngu-3.html' },
-  { name: 'WC chung', file: null },
-  { name: 'Cầu thang', file: null },
-  { name: 'Phòng ngủ 4', file: null },
+  { name: 'WC chung', file: 'wc-chung.html' },
+  { name: 'Cầu thang', file: 'cau-thang.html' },
+  { name: 'Phòng ngủ 4', file: 'phong-ngu-4.html' },
   { name: 'Phòng thờ', file: null },
-  { name: 'Phòng ngủ 5', file: null },
+  { name: 'Phòng ngủ 5', file: 'phong-ngu-5.html' },
 ];
 
 // ================= Tiện ích =================
@@ -147,7 +147,25 @@ const TEX = KIT.TEX = {
     g.strokeStyle = '#b8c1c8'; g.lineWidth = 4;
     for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * d, 0); g.lineTo(i * d, s); g.stroke(); g.beginPath(); g.moveTo(0, i * d); g.lineTo(s, i * d); g.stroke(); }
   }, 512),
+  balcony: tileTex('#cdbda6', '#8f8069', 4, 0, 6),    // gạch ban công 30 × 30
+  stone: tileTex('#dcd6cc', '#b3aa9c', 2, 0, 4),      // gạch hành lang 60 × 60
+  wallTile: tileTex('#eef0ee', '#c9cfcc', 2, 4, 8),   // gạch ốp tường WC 60 × 30 (1 ô texture = 1,2 m)
 };
+// gạch: nx × ny viên trong 1 ô texture (ny = 0 thì vuông)
+function tileTex(col, line, nx, ny, seed) {
+  const R = rng(seed); ny = ny || nx;
+  return canvasTex((g, s) => {
+    const dx = s / nx, dy = s / ny;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      g.fillStyle = col; g.fillRect(i * dx, j * dy, dx, dy);
+      g.fillStyle = `rgba(${R() > 0.5 ? '255,255,255' : '0,0,0'},${R() * 0.06})`; g.fillRect(i * dx, j * dy, dx, dy);
+      for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(0,0,0,${R() * 0.04})`; g.fillRect(i * dx + R() * dx, j * dy + R() * dy, 3, 3); }
+    }
+    g.strokeStyle = line; g.lineWidth = 3;
+    for (let i = 0; i <= nx; i++) { g.beginPath(); g.moveTo(i * dx, 0); g.lineTo(i * dx, s); g.stroke(); }
+    for (let j = 0; j <= ny; j++) { g.beginPath(); g.moveTo(0, j * dy); g.lineTo(s, j * dy); g.stroke(); }
+  }, 512);
+}
 
 // ================= Vật liệu =================
 const M = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: 0.7, ...o });
@@ -172,7 +190,11 @@ const mat = (KIT.mat = {
   woodL: M(0xffffff, { map: veneerTex(34, 40, 64, 13), roughness: 0.55 }),
   woodM: M(0xffffff, { map: veneerTex(27, 38, 42, 14), roughness: 0.5 }),
   woodD: M(0xffffff, { map: veneerTex(22, 35, 26, 15), roughness: 0.45 }),
-  ceramic: M(0xf8f6f2, { roughness: 0.18 }),
+  ceramic: M(0xf8f6f2, { roughness: 0.12, envMapIntensity: 1.2 }),
+  mirror: M(0xdfe8ec, { metalness: 1, roughness: 0.04 }),
+  water: M(0xa9d3e0, { roughness: 0.05, transparent: true, opacity: 0.55, depthWrite: false }),
+  stone: M(0xe4dfd6, { roughness: 0.3 }),
+  concrete: M(0xe9e6e0, { roughness: 0.85 }),
   white: M(0xf7f7f5, { roughness: 0.45 }),
   dark: M(0x24272b, { roughness: 0.4 }),
   sheet: fab('#f6f3ec', 21),
@@ -318,19 +340,45 @@ KIT.stage = function (room) {
 
 // ================= Sàn, bản sàn, trần =================
 // f.x, f.z: mép trong của phòng (sàn hoàn thiện)
+// tuỳ chọn: kind (texture), y (cao độ), slab: false (không vẽ bản sàn), ceiling: false (không có trần)
 KIT.floor = function (S, f) {
   const w = f.x[1] - f.x[0], d = f.z[1] - f.z[0], x = (f.x[0] + f.x[1]) / 2, z = (f.z[0] + f.z[1]) / 2;
+  const y = f.y ?? 0;
   const t = repeatTex(TEX[f.kind || 'planks'], w / 1.2, d / 1.2);
   const fl = new T.Mesh(new T.PlaneGeometry(w, d), M(0xffffff, { map: t, roughness: f.rough ?? 0.42 }));
-  fl.rotation.x = -Math.PI / 2; fl.position.set(x, 0.002, z); fl.receiveShadow = true;
+  fl.rotation.x = -Math.PI / 2; fl.position.set(x, y + 0.002, z); fl.receiveShadow = true;
   S.scene.add(fl);
-  // bản sàn BTCT bên dưới, rộng ra tới mép ngoài tường
-  const R = S.room, pad = 0.12;
-  box(R.x[1] - R.x[0] + pad * 2, 0.3, R.z[1] - R.z[0] + pad * 2, mat.slab, S.cx, -0.3, S.cz, S.scene);
-  // trần: mặt quay xuống, chỉ thấy khi đứng trong phòng
-  const c = new T.Mesh(new T.PlaneGeometry(w, d), mat.ceiling);
-  c.rotation.x = Math.PI / 2; c.position.set(x, S.H, z); c.receiveShadow = true;
-  S.ceiling.add(c);
+  if (f.slab !== false) {                       // bản sàn BTCT bên dưới
+    const b = f.slabBox || [S.room.x[0] - 0.12, S.room.x[1] + 0.12, S.room.z[0] - 0.12, S.room.z[1] + 0.12];
+    box(b[1] - b[0], 0.3, b[3] - b[2], mat.slab, (b[0] + b[1]) / 2, y - 0.3, (b[2] + b[3]) / 2, S.scene);
+  }
+  if (f.ceiling !== false) {                    // trần: mặt quay xuống, chỉ thấy khi đứng trong phòng
+    const c = new T.Mesh(new T.PlaneGeometry(w, d), mat.ceiling);
+    c.rotation.x = Math.PI / 2; c.position.set(x, S.H, z); c.receiveShadow = true;
+    S.ceiling.add(c);
+  }
+  return fl;
+};
+
+// khối lăng trụ đứng từ đa giác mặt bằng pts [[x,z],...], đáy ở y0, cao h
+KIT.prism = function (S, pts, y0, h, m, parent = S.scene) {
+  const sh = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, -z)));
+  const o = add(new T.Mesh(new T.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }), m), parent);
+  o.rotation.x = -Math.PI / 2; o.position.y = y0;
+  return o;
+};
+
+// lan can kính theo đường gấp khúc pts [[x,z],...], đáy ở y
+KIT.railing = function (S, pts, o = {}) {
+  const y = o.y ?? 0, h = o.h ?? 0.95;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i], [x2, z2] = pts[i + 1], len = Math.hypot(x2 - x1, z2 - z1);
+    const g = group(S.scene, (x1 + x2) / 2, y, (z1 + z2) / 2, Math.atan2(-(z2 - z1), x2 - x1));
+    box(len + 0.05, 0.05, 0.06, mat.alu, 0, h - 0.05, 0, g);                      // tay vịn
+    box(len, h - 0.17, 0.012, mat.glass, 0, 0.08, 0, g).castShadow = false;       // tấm kính
+    const n = Math.max(1, Math.round(len / 1.0));
+    for (let k = 0; k <= n; k++) box(0.04, h - 0.05, 0.04, mat.alu, -len / 2 + (len * k) / n, 0, 0, g);
+  }
 };
 
 // ================= Tường có ô cửa =================
@@ -349,28 +397,36 @@ function buildWall(S, w) {
   // hệ toạ độ riêng của tường: +x dọc tường, +z hướng vào phòng → đổi chiều a/b nếu cần
   if ((inside[0] - mx) * -dz + (inside[1] - mz) * dx < 0) { [ax, az, bx, bz] = [bx, bz, ax, az]; dx = -dx; dz = -dz; }
   const toU = (c) => (horiz ? Math.abs(c - ax) : Math.abs(c - az));
-  const t = w.t, ext = w.ext ?? t / 2;
+  const t = w.t, ext = w.ext ?? t / 2, Y0 = w.y0 ?? 0;      // y0 < 0: tường kéo xuống dưới sàn (giếng thang)
+  // w.tile: mặt trong ốp gạch kịch trần (texture theo kích thước thật của từng đoạn)
+  const tileMats = (u0, y0, uw, hh) => {
+    const tx = repeatTex(TEX[w.tile], uw / 1.2, hh / 1.2); tx.offset.set(u0 / 1.2, y0 / 1.2);
+    const tm = M(0xffffff, { map: tx, roughness: 0.2 });
+    return w.tileFace === 'out' ? [mat.wall, mat.wall, mat.cap, mat.wall, mat.wall, tm] : [mat.wall, mat.wall, mat.cap, mat.wall, tm, mat.wall];
+  };
 
   const root = group(S.scene, ax, 0, az, Math.atan2(-dz, dx));
   const full = group(root), low = group(root), extra = group(root);   // extra: cánh cửa, rèm – chỉ hiện khi tường cao
   const ops = (w.ops || []).map((o) => ({ ...o, u0: Math.min(toU(o.from), toU(o.to)), u1: Math.max(toU(o.from), toU(o.to)) }))
     .sort((p, q) => p.u0 - q.u0);
 
-  for (const [g, h] of [[full, S.H], [low, S.LOW]]) {
+  for (const [g, h] of [[full, w.h ?? S.H], [low, S.LOW]]) {
     const seg = (u0, u1, y0, y1, m = WALL_MATS, th = t, wc = 0) => {
       y1 = Math.min(y1, h);
       if (u1 - u0 < 1e-3 || y1 - y0 < 1e-3) return null;
+      if (m === WALL_MATS && w.tile) m = tileMats(u0, y0, u1 - u0, y1 - y0);
       const o = box(u1 - u0, y1 - y0, th, m, (u0 + u1) / 2, y0, wc, g);
       if (m === mat.glass) o.castShadow = false;
       return o;
     };
     const skirt = (u0, u1) => {
+      if ((w.tile && w.tileFace !== 'out') || w.noSkirt) return;
       u0 = Math.max(u0, 0); u1 = Math.min(u1, len);
       if (u1 - u0 > 0.01) box(u1 - u0, 0.08, 0.012, mat.skirting, (u0 + u1) / 2, 0, t / 2 + 0.006, g);
     };
     let cur = -ext;
     for (const o of ops) {
-      seg(cur, o.u0, 0, h); skirt(cur, o.u0);
+      seg(cur, o.u0, Y0, h); skirt(cur, o.u0);
       const uc = (o.u0 + o.u1) / 2, ow = o.u1 - o.u0;
       if (o.type === 'door') {
         const dh = o.h || 2.2;
@@ -382,7 +438,7 @@ function buildWall(S, w) {
       }
       if (o.type === 'window') {
         const sill = o.sill ?? 0.9, head = o.head ?? 2.2;
-        seg(o.u0, o.u1, 0, sill); seg(o.u0, o.u1, head, h);
+        seg(o.u0, o.u1, Y0, sill); seg(o.u0, o.u1, head, h);
         skirt(o.u0, o.u1);
         seg(o.u0, o.u0 + 0.05, sill, head, mat.alu, 0.07);
         seg(o.u1 - 0.05, o.u1, sill, head, mat.alu, 0.07);
@@ -397,22 +453,26 @@ function buildWall(S, w) {
       }
       cur = o.u1;
     }
-    seg(cur, len + ext, 0, h); skirt(cur, len + ext);
+    seg(cur, len + ext, Y0, h); skirt(cur, len + ext);
   }
 
   // cánh cửa, rèm
   for (const o of ops) {
     if (o.type === 'door') {
-      const dh = (o.h || 2.2) - 0.06, L = o.u1 - o.u0 - 0.11;
-      const hu = toU(o.hinge ?? o.from);
-      const atStart = Math.abs(hu - o.u0) < Math.abs(hu - o.u1);
-      const s = atStart ? 1 : -1, sw = o.swing === 'out' ? -1 : 1;
-      const pivot = group(extra, atStart ? o.u0 + 0.055 : o.u1 - 0.055, 0.008, sw * (t / 2 - 0.03));
+      // o.leaves: [{hinge, end}] cho cửa nhiều cánh; mặc định 1 cánh từ bản lề tới mép kia
+      const edge = (u) => Math.abs(u - o.u0) < 0.02 ? o.u0 + 0.055 : Math.abs(u - o.u1) < 0.02 ? o.u1 - 0.055 : u;
+      const leaves = o.leaves ? o.leaves.map((l) => [toU(l.hinge), toU(l.end)])
+        : (() => { const hu = toU(o.hinge ?? o.from); const at0 = Math.abs(hu - o.u0) < Math.abs(hu - o.u1); return [[at0 ? o.u0 : o.u1, at0 ? o.u1 : o.u0]]; })();
+      for (const [hu, eu] of leaves) {
+      const dh = (o.h || 2.2) - 0.06;
+      const pu = edge(hu), qu = edge(eu), s = qu > pu ? 1 : -1, L = Math.abs(qu - pu) - 0.004;
+      const sw = o.swing === 'out' ? -1 : 1;
+      const pivot = group(extra, pu, 0.008, sw * (t / 2 - 0.03));
       const leaf = group(pivot);
       box(L, dh, 0.04, mat.door, s * L / 2, 0, 0, leaf);
       for (const face of [-1, 1]) {                                  // ô pano hai mặt
-        rbox(L - 0.22, 0.78, 0.008, 0.003, mat.doorInset, s * L / 2, 0.18, face * 0.022, leaf);
-        rbox(L - 0.22, 0.86, 0.008, 0.003, mat.doorInset, s * L / 2, 1.1, face * 0.022, leaf);
+        rbox(Math.max(0.1, L - 0.22), 0.78, 0.008, 0.003, mat.doorInset, s * L / 2, 0.18, face * 0.022, leaf);
+        rbox(Math.max(0.1, L - 0.22), 0.86, 0.008, 0.003, mat.doorInset, s * L / 2, 1.1, face * 0.022, leaf);
         const hx = s * (L - 0.07);                                   // tay nắm gạt
         cyl(0.025, 0.025, 0.012, mat.chrome, 0, 0, 0, leaf, 20).position.set(hx, 1.0, face * 0.026);
         leaf.children[leaf.children.length - 1].rotation.x = Math.PI / 2;
@@ -422,6 +482,7 @@ function buildWall(S, w) {
       }
       for (const y of [0.25, 1.0, 1.8]) box(0.012, 0.1, 0.03, mat.brass, 0, y, 0, pivot);   // bản lề
       S.doors.push({ pivot, s, sw, open: o.open ?? 80, cur: o.open ?? 80 });
+      }
     }
     if (o.type === 'window' && o.curtain) {
       const head = o.head ?? 2.2, rodY = head + 0.15, wz = t / 2 + 0.13;
@@ -430,14 +491,14 @@ function buildWall(S, w) {
       rod.rotation.z = Math.PI / 2; rod.position.set((r0 + r1) / 2, rodY, wz);
       for (const u of [r0 - 0.02, r1 + 0.02]) { const k = new T.Mesh(new T.SphereGeometry(0.025, 16, 12), mat.brass); k.position.set(u, rodY, wz); extra.add(k); }
       const curtainMat = o.curtainMat || fab('#9aa79a', 31, { side: T.DoubleSide });
-      const ch = rodY - 0.03;
+      const cy0 = o.curtainTo ?? 0.01, ch = rodY - 0.03 - cy0;          // curtainTo: rèm ngắn tới cao độ này (vd. sau đầu giường)
       for (const [c0, c1] of [[r0, o.u0 + 0.2], [o.u1 - 0.2, r1]]) {       // hai tấm rèm dày kéo sang hai bên
         const m = add(new T.Mesh(drapeGeo(c1 - c0, ch, 5, 0.035), curtainMat), extra);
-        m.position.set((c0 + c1) / 2, ch / 2 + 0.01, wz);
+        m.position.set((c0 + c1) / 2, cy0 + ch / 2, wz);
       }
       const sh = add(new T.Mesh(drapeGeo(o.u1 - o.u0 + 0.2, ch, 9, 0.02), mat.sheer), extra);    // rèm voan
       sh.castShadow = false;
-      sh.position.set((o.u0 + o.u1) / 2, ch / 2 + 0.01, wz - 0.05);
+      sh.position.set((o.u0 + o.u1) / 2, cy0 + ch / 2, wz - 0.05);
     }
   }
   S.walls.push({ full, low, extra, cx: mx, cz: mz, nx: dz, nz: -dx, a: [ax, az], b: [bx, bz], cut: false });
@@ -593,6 +654,165 @@ KIT.switchPlate = function (S, o) {
   box(0.03, 0.05, 0.006, M(0xe8e8e8), 0, -0.025, 0.014, g);
 };
 
+// ================= Đồ đặt theo khối mặt bằng =================
+// Khối [x1,x2] × [z1,z2], mặt trước quay về face ('+z' | '-z' | '+x' | '-x').
+// Trả về group đặt ở tâm khối: +x cục bộ chạy dọc mặt trước, +z cục bộ là phía trước; W rộng, D sâu.
+function block(S, o) {
+  const [x1, x2] = o.x, [z1, z2] = o.z, f = o.face || '+z';
+  const rot = { '+z': 0, '-z': Math.PI, '+x': Math.PI / 2, '-x': -Math.PI / 2 }[f];
+  const alongX = f === '+z' || f === '-z';
+  const g = group(S.scene, (x1 + x2) / 2, o.y || 0, (z1 + z2) / 2, rot);
+  return { g, W: alongX ? x2 - x1 : z2 - z1, D: alongX ? z2 - z1 : x2 - x1 };
+}
+
+// Tủ áo âm tường, cánh mở về phía face
+KIT.wardrobe = function (S, o) {
+  const { g, W, D } = block(S, o), h = o.h ?? 2.4;
+  box(W, 0.08, D - 0.03, mat.dark, 0, 0, -0.015, g);                              // chân tủ
+  box(W, h - 0.08, D - 0.03, mat.woodL, 0, 0.08, -0.015, g);
+  const n = Math.max(2, Math.round(W / 0.5)), dw = W / n;
+  for (let i = 0; i < n; i++) {
+    const u = -W / 2 + dw * (i + 0.5);
+    rbox(dw - 0.006, h - 0.1, 0.02, 0.004, mat.woodL, u, 0.09, D / 2 - 0.02, g);
+    const hx = u + (i % 2 ? -1 : 1) * (dw / 2 - 0.05);                             // tay nắm dọc ở mép giữa hai cánh
+    box(0.015, 0.4, 0.02, mat.brass, hx, 1.0, D / 2 + 0.005, g);
+  }
+  return g;
+};
+
+// Kệ tivi thấp + tivi treo tường phía sau kệ
+KIT.tvUnit = function (S, o) {
+  const { g, W, D } = block(S, o);
+  for (const sx of [-1, 1]) box(0.04, 0.1, D - 0.06, mat.dark, sx * (W / 2 - 0.1), 0, 0, g);
+  rbox(W, 0.36, D, 0.012, mat.woodM, 0, 0.1, 0, g);
+  const n = Math.max(2, Math.round(W / 0.7));
+  for (let i = 1; i < n; i++) box(0.004, 0.32, 0.004, mat.dark, -W / 2 + (W * i) / n, 0.12, D / 2 + 0.001, g);
+  const tw = o.tv ?? 1.23, tx = o.tvX ?? 0;                                        // tivi 55", tvX: lệch dọc kệ (cục bộ)
+  rbox(tw, tw * 0.575, 0.035, 0.006, mat.dark, tx, 0.95, -D / 2 + 0.03, g);
+  const scr = new T.Mesh(new T.PlaneGeometry(tw - 0.02, tw * 0.575 - 0.02), M(0x0b0d10, { roughness: 0.15, metalness: 0.3 }));
+  scr.position.set(tx, 0.95 + tw * 0.2875, -D / 2 + 0.048); g.add(scr);
+  KIT.vase(S, g, W / 2 - 0.25, 0.46, 0);
+  return g;
+};
+KIT.vase = function (S, parent, x, y, z) {
+  const prof = [[0, 0], [0.05, 0], [0.07, 0.06], [0.06, 0.16], [0.03, 0.22], [0.035, 0.26], [0, 0.26]].map(([a, b]) => new T.Vector2(a, b));
+  const v = add(new T.Mesh(new T.LatheGeometry(prof, 28), M(0xc9b9a3, { roughness: 0.4 })), parent); v.position.set(x, y, z);
+  for (let i = 0; i < 3; i++) {
+    const st = cyl(0.003, 0.003, 0.35, mat.leaf, x + (i - 1) * 0.02, y + 0.25, z, parent, 6); st.rotation.z = (i - 1) * 0.25;
+  }
+};
+
+// Ghế bành: mặt ngồi hướng +z cục bộ
+KIT.armchair = function (S, o) {
+  const g = group(S.scene, o.x, 0, o.z, o.rot || 0), f = o.fab || fab('#8fa38c', 51);
+  const W = o.w ?? 0.72, D = o.d ?? 0.72;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.018, 0.012, 0.12, mat.woodD, sx * (W / 2 - 0.07), 0, sz * (D / 2 - 0.07), g, 10);
+  rbox(W, 0.22, D, 0.05, f, 0, 0.12, 0, g);
+  rbox(W - 0.26, 0.12, D - 0.2, 0.05, f, 0, 0.32, 0.07, g);
+  rbox(W, 0.42, 0.17, 0.07, f, 0, 0.32, -D / 2 + 0.085, g);
+  for (const sx of [-1, 1]) rbox(0.13, 0.27, D, 0.06, f, sx * (W / 2 - 0.065), 0.32, 0, g);
+  const p = rbox(0.36, 0.3, 0.1, 0.045, o.pillow || fab('#e8dfcf', 52), 0, 0.42, -D / 2 + 0.22, g); p.rotation.x = -0.25;
+  return g;
+};
+
+// Ghế đôn tròn bọc nệm
+KIT.pouf = function (S, o) {
+  const f = o.fab || fab('#c9a98e', 53);
+  const c = cyl(o.r ?? 0.24, o.r ?? 0.24, 0.42, f, o.x, 0, o.z, S.scene, 40);
+  cyl((o.r ?? 0.24) - 0.02, (o.r ?? 0.24), 0.03, f, o.x, 0.42, o.z, S.scene, 40);
+  return c;
+};
+
+// ================= Thiết bị vệ sinh =================
+// Bồn cầu: két nước áp tường ở -z cục bộ, mặt bồn hướng +z
+KIT.toilet = function (S, o) {
+  const g = group(S.scene, o.x, 0, o.z, o.rot || 0);
+  rbox(0.4, 0.36, 0.17, 0.03, mat.ceramic, 0, 0.42, -0.25, g, 4);
+  rbox(0.42, 0.03, 0.19, 0.012, mat.ceramic, 0, 0.78, -0.25, g);
+  cyl(0.02, 0.02, 0.01, mat.chrome, 0, 0.81, -0.25, g, 16);
+  const ped = cyl(0.11, 0.14, 0.28, mat.ceramic, 0, 0, -0.04, g, 32); ped.scale.z = 1.5;
+  const bowl = cyl(0.2, 0.15, 0.15, mat.ceramic, 0, 0.26, 0.04, g, 40); bowl.scale.z = 1.38;
+  const seat = add(new T.Mesh(new T.TorusGeometry(0.155, 0.03, 12, 40), mat.white), g);
+  seat.rotation.x = Math.PI / 2; seat.scale.set(1, 1.35, 1); seat.position.set(0, 0.425, 0.05);
+  const lid = cyl(0.19, 0.19, 0.02, mat.white, 0, 0.45, 0.05, g, 40); lid.scale.z = 1.36;
+  return g;
+};
+
+// Bàn đá + chậu đặt nổi + tủ treo + gương; lưng áp tường ở -z cục bộ, (x, z) là tâm mặt bàn
+KIT.vanity = function (S, o) {
+  const w = o.w ?? 0.8, d = o.d ?? 0.5, bx = o.bx ?? 0;
+  const g = group(S.scene, o.x, 0, o.z, o.rot || 0);
+  if (o.cabinet !== false) {
+    rbox(w - 0.04, 0.45, d - 0.05, 0.01, mat.woodM, 0, 0.37, -0.02, g);
+    box(0.004, 0.41, 0.004, mat.dark, 0, 0.39, d / 2 - 0.044, g);
+  }
+  rbox(w, 0.04, d, 0.008, mat.stone, 0, 0.82, 0, g);
+  const basin = cyl(0.21, 0.16, 0.13, mat.ceramic, bx, 0.86, 0.03, g, 48); basin.scale.z = 0.72;
+  const water = cyl(0.19, 0.19, 0.004, M(0xdfe9ec, { roughness: 0.05 }), bx, 0.975, 0.03, g, 48); water.scale.z = 0.72;
+  cyl(0.016, 0.02, 0.24, mat.chrome, bx, 0.86, -d / 2 + 0.07, g, 16);                  // vòi cổ cao
+  box(0.022, 0.02, 0.13, mat.chrome, bx, 1.08, -d / 2 + 0.125, g);
+  box(0.012, 0.05, 0.012, mat.chrome, bx + 0.04, 1.06, -d / 2 + 0.07, g);
+  if (o.mirror !== false) {
+    rbox(Math.min(w * 0.85, 0.9), 0.8, 0.02, 0.01, mat.woodD, 0, 1.15, -d / 2 + 0.01, g);
+    rbox(Math.min(w * 0.85, 0.9) - 0.04, 0.76, 0.006, 0.004, mat.mirror, 0, 1.17, -d / 2 + 0.022, g);
+  }
+  return g;
+};
+
+// Khu tắm đứng: khay theo đa giác tray, vách kính theo các cạnh glass, bát sen ở head [x, z], bộ trộn ở mixer {x, z, rot}
+KIT.shower = function (S, o) {
+  KIT.prism(S, o.tray, 0, 0.025, mat.stone).castShadow = false;
+  for (const [x1, z1, x2, z2] of o.glass) {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const g = group(S.scene, (x1 + x2) / 2, 0, (z1 + z2) / 2, Math.atan2(-(z2 - z1), x2 - x1));
+    box(len - 0.02, 1.95, 0.01, mat.glass, 0, 0.05, 0, g).castShadow = false;
+    box(len, 0.02, 0.025, mat.chrome, 0, 2.0, 0, g);
+    for (const sx of [-1, 1]) box(0.02, 1.95, 0.025, mat.chrome, sx * (len / 2 - 0.01), 0.05, 0, g);
+    box(0.012, 0.25, 0.04, mat.chrome, len / 2 - 0.08, 0.95, 0, g);                   // tay nắm
+  }
+  const [hx, hz] = o.head;
+  cyl(0.011, 0.011, S.H - 2.17, mat.chrome, hx, 2.17, hz, S.scene, 12);            // ống sen âm trần
+  cyl(0.13, 0.13, 0.015, mat.chrome, hx, 2.15, hz, S.scene, 40);                   // bát sen tròn
+  if (o.mixer) {
+    const g = group(S.scene, o.mixer.x, 0, o.mixer.z, o.mixer.rot || 0);
+    const pl = cyl(0.08, 0.08, 0.012, mat.chrome, 0, 0, 0, g, 32); pl.rotation.x = Math.PI / 2; pl.position.set(0, 1.1, 0.006);
+    box(0.02, 0.02, 0.09, mat.chrome, 0, 1.1, 0.05, g);
+    cyl(0.012, 0.012, 0.9, mat.chrome, 0.25, 0.95, 0.03, g, 12);                    // thanh trượt sen tay
+    const hs = cyl(0.035, 0.02, 0.22, mat.chrome, 0.25, 1.55, 0.06, g, 16); hs.rotation.x = 0.25;
+  }
+};
+
+// Bồn tắm xây ốp: khối x × z, lòng bồn sứ, nước, vòi ở đầu faucet ('x0' | 'x1')
+KIT.bathtub = function (S, o) {
+  const [x1, x2] = o.x, [z1, z2] = o.z, w = x2 - x1, d = z2 - z1, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+  const H = 0.55, rim = 0.1;
+  box(w, H - 0.04, rim, mat.ceramic, cx, 0, z1 + rim / 2, S.scene); box(w, H - 0.04, rim, mat.ceramic, cx, 0, z2 - rim / 2, S.scene);
+  box(rim, H - 0.04, d - 2 * rim, mat.ceramic, x1 + rim / 2, 0, cz, S.scene); box(rim, H - 0.04, d - 2 * rim, mat.ceramic, x2 - rim / 2, 0, cz, S.scene);
+  // mặt đá viền miệng bồn
+  box(w, 0.04, rim, mat.stone, cx, H - 0.04, z1 + rim / 2, S.scene); box(w, 0.04, rim, mat.stone, cx, H - 0.04, z2 - rim / 2, S.scene);
+  box(rim, 0.04, d - 2 * rim, mat.stone, x1 + rim / 2, H - 0.04, cz, S.scene); box(rim, 0.04, d - 2 * rim, mat.stone, x2 - rim / 2, H - 0.04, cz, S.scene);
+  rbox(w - 2 * rim, 0.06, d - 2 * rim, 0.03, mat.ceramic, cx, 0.02, cz, S.scene);
+  box(w - 2 * rim - 0.01, 0.005, d - 2 * rim - 0.01, mat.water, cx, 0.4, cz, S.scene).castShadow = false;
+  const fx = o.faucet === 'x1' ? x2 - rim / 2 : x1 + rim / 2, dir = o.faucet === 'x1' ? -1 : 1;
+  cyl(0.018, 0.022, 0.12, mat.chrome, fx, H, cz, S.scene, 16);
+  box(0.12, 0.022, 0.025, mat.chrome, fx + dir * 0.06, H + 0.11, cz, S.scene);
+  const dr = cyl(0.025, 0.025, 0.004, mat.chrome, fx + dir * 0.18, 0.05, cz, S.scene, 16); dr.castShadow = false;   // lỗ thoát
+};
+
+// Thanh treo khăn (mặt quay +z cục bộ) có khăn vắt
+KIT.towelBar = function (S, o) {
+  const g = group(S.scene, o.x, o.y ?? 1.2, o.z, o.rot || 0), w = o.w ?? 0.6;
+  for (const sx of [-1, 1]) box(0.02, 0.02, 0.08, mat.chrome, sx * w / 2, 0, 0.04, g);
+  const bar = cyl(0.01, 0.01, w, mat.chrome, 0, 0, 0, g, 12); bar.rotation.z = Math.PI / 2; bar.position.set(0, 0.01, 0.08);
+  rbox(w * 0.7, 0.5, 0.03, 0.01, o.fab || fab('#dfe7e9', 61), 0, -0.48, 0.08, g);
+};
+
+// Quạt hút trần
+KIT.exhaustFan = function (S, x, z) {
+  box(0.25, 0.015, 0.25, mat.white, x, S.H - 0.015, z, S.ceiling);
+  for (let i = -3; i <= 3; i++) box(0.2, 0.004, 0.008, M(0xcfcfcf), x, S.H - 0.019, z + i * 0.025, S.ceiling).castShadow = false;
+};
+
 // ================= Bảng điều khiển =================
 KIT.ui = function (S) {
   const R = S.room, hud = document.getElementById('hud');
@@ -622,6 +842,8 @@ KIT.ui = function (S) {
   const bd = btn('🚪 Đóng cửa'); bd.onclick = () => { S.doorsOpen = !S.doorsOpen; bd.textContent = S.doorsOpen ? '🚪 Đóng cửa' : '🚪 Mở cửa'; };
   ro.append(bn, bd);
   body.appendChild(ro);
+  // nút riêng của từng trang: S.button('Nhãn', (btn) => {...})
+  S.button = (label, fn) => { const b = btn(label); b.onclick = () => fn(b); ro.appendChild(b); return b; };
 
   if (R.ref) {                                  // vùng tương ứng trên ảnh bản vẽ gốc
     const W = 250, k = W / (R.ref[2] - R.ref[0]);

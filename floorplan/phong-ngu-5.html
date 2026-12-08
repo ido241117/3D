@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phòng ngủ 5 – Tầng +4.600</title>
+<link rel="stylesheet" href="css/room.css" />
+</head>
+<body>
+<div id="hud"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./js/vendor/three.module.js",
+  "three/addons/": "./js/vendor/addons/"
+} }
+</script>
+
+<script type="module">
+import KIT from './js/kit.js';
+
+// Phòng ngủ 5 (master) – dưới-phải (mo-ta-mat-bang.md mục 3.3), đo trên ảnh phóng 2 lần.
+// Trục: trên z = 3,5 (tường 0,1), trái x = 8, dưới z = 8, phải x = 15 (tường 0,2). WC: x 12,95 → 15, z 3,93 → 6,45.
+const room = {
+  name: 'Phòng ngủ 5', level: '+4.600',
+  x: [8, 15], z: [3.5, 8], H: 3.2,
+  sun: [3, 8, 4],
+  ref: [735, 250, 1235, 560],
+  views: [
+    { name: 'Tổng quan', pos: [12.8, 6.8, 11.8], tgt: [11.4, 0.2, 5.6] },
+    { name: 'Từ trên', pos: [11.5, 11, 5.8], tgt: [11.5, 0, 5.75] },
+    { name: 'Từ cửa', pos: [8.75, 1.6, 4.0], tgt: [12.2, 0.9, 6.6] },
+    { name: 'Từ giường', pos: [11.43, 1.45, 4.4], tgt: [11.6, 1.0, 7.8] },
+    { name: 'WC master', pos: [13.9, 1.6, 6.25], tgt: [13.95, 0.7, 4.4] },
+  ],
+  notes: [
+    ['Theo bản vẽ', [
+      'Trục 7 × 4,5 m. Cửa 2 cánh lệch ở tường trên x ≈ 8,25 → 9,45: cánh 0,8 m bản lề trái, cánh 0,4 m bản lề phải, mở vào phòng.',
+      'Giường đôi kê đầu sát tường trên, tâm x ≈ 11,43; hai tab đầu giường.',
+      'Góc dưới-trái: 2 ghế đơn quay vào phòng; tường trái có ô kính z ≈ 7,25 → 7,85 nhìn ra thông tầng.',
+      'Kệ tivi dọc tường dưới x ≈ 10,05 → 12,85, sâu ≈ 0,45 m.',
+      'WC: bồn tắm phía trên (x 13,0 → 14,9, z 3,98 → 5,15), lavabo áp tường trái, bồn cầu áp tường phải; cửa 0,7 m ở tường dưới, bản lề phải, mở vào WC.',
+      'Khu thay đồ z ≈ 6,45 → 7,4 thông với phòng; tủ áo sát tường dưới x ≈ 13,0 → 14,6; ô hộp kỹ thuật ở cuối tủ.',
+      'Tủ áo phía trên WC (z 3,5 → 3,93) là của Phòng ngủ 4, quay lưng về phòng này.',
+    ]],
+    ['Thêm cho đủ', [
+      'Tranh, thảm, máy lạnh, đèn, chậu cây, rèm cửa sổ, gương lavabo, quạt hút WC.',
+    ]],
+    ['Giả định chờ duyệt', [
+      'Ký hiệu bầu dục ở khu thay đồ tạm dựng thành ghế đôn tròn (câu hỏi 5 trong file mô tả).',
+      'Cửa sổ tường dưới thu lại còn x 10,1 → 11,0 và tivi dời sang phải (tâm x ≈ 11,75) để không chồng lên nhau.',
+      'Cửa sổ nhỏ tường phải (WC và khu thay đồ) bệ 1,5 m.',
+    ]],
+  ],
+};
+
+const S = KIT.stage(room);
+const { box, mat } = KIT;
+
+KIT.floor(S, { x: [8.1, 14.9], z: [3.55, 7.9], kind: 'planks' });
+KIT.floor(S, { x: [13.0, 14.9], z: [3.98, 6.4], kind: 'tile', y: 0.003, rough: 0.25, slab: false, ceiling: false });
+KIT.walls(S, [
+  { a: [8, 3.5], b: [15, 3.5], t: 0.1, ops: [{ type: 'door', from: 8.25, to: 9.45, swing: 'in', open: 80,
+      leaves: [{ hinge: 8.25, end: 9.05 }, { hinge: 9.45, end: 9.05 }] }] },
+  { a: [8, 3.5], b: [8, 8], t: 0.2, ops: [{ type: 'window', from: 7.25, to: 7.85 }] },
+  { a: [8, 8], b: [15, 8], t: 0.2, ops: [{ type: 'window', from: 10.1, to: 11.0, curtain: true }] },
+  { a: [15, 3.5], b: [15, 6.45], t: 0.2, tile: 'wallTile', ops: [{ type: 'window', from: 4.05, to: 4.7, sill: 1.5, head: 2.1 }] },
+  { a: [15, 6.45], b: [15, 8], t: 0.2, ops: [{ type: 'window', from: 6.9, to: 7.35, sill: 1.5, head: 2.1 }] },
+  // WC master
+  { a: [12.95, 3.93], b: [15, 3.93], t: 0.1, tile: 'wallTile' },
+  { a: [12.95, 3.93], b: [12.95, 6.45], t: 0.1, tile: 'wallTile', tileFace: 'out' },
+  { a: [12.95, 6.45], b: [15, 6.45], t: 0.1, tile: 'wallTile', ops: [{ type: 'door', from: 13.55, to: 14.25, hinge: 14.25, swing: 'in', open: 85 }] },
+  { a: [12.95, 7.4], b: [12.95, 7.9], t: 0.1 },                   // vách giữa kệ tivi và tủ áo
+]);
+KIT.columns(S, [[10, 3.5], [15, 3.5], [10, 8], [15, 8]]);
+
+// --- Phòng ngủ
+KIT.bed(S, { x: 11.43, z: 3.55 + 1.08, w: 1.6, l: 2.0, cover: KIT.fab('#efe9df', 81), accent: KIT.fab('#a2655a', 82), headFab: KIT.fab('#8d8478', 83) });
+KIT.nightstand(S, { x: 10.38, z: 3.77 });
+KIT.nightstand(S, { x: 12.5, z: 3.77 });
+KIT.armchair(S, { x: 8.54, z: 7.55, rot: Math.PI, w: 0.66, d: 0.66 });
+KIT.armchair(S, { x: 9.22, z: 7.55, rot: Math.PI, w: 0.66, d: 0.66 });
+KIT.tvUnit(S, { x: [10.05, 12.85], z: [7.42, 7.9], face: '-z', tvX: -0.3 });
+
+// --- Khu thay đồ
+KIT.wardrobe(S, { x: [13.0, 14.6], z: [7.42, 7.9], face: '-z', h: 2.4 });
+box(0.25, S.H, 0.25, mat.wall, 14.775, 0, 7.53, S.scene);       // hộp kỹ thuật
+KIT.pouf(S, { x: 14.45, z: 7.0, r: 0.25 });
+
+// --- Tủ áo của Phòng ngủ 4 (quay lưng về phòng này)
+KIT.wardrobe(S, { x: [13.05, 14.9], z: [3.55, 3.88], face: '-z', h: 2.4 });
+
+// --- WC master
+KIT.bathtub(S, { x: [13.0, 14.9], z: [3.98, 5.15], faucet: 'x0' });
+KIT.vanity(S, { x: 13.0 + 0.21, z: 5.73, rot: Math.PI / 2, w: 0.6, d: 0.42 });
+KIT.toilet(S, { x: 14.9 - 0.335, z: 5.83, rot: -Math.PI / 2 });
+KIT.towelBar(S, { x: 14.9, z: 5.3, rot: -Math.PI / 2, y: 1.35, w: 0.5 });
+KIT.exhaustFan(S, 14.0, 5.6);
+
+// --- Thêm cho đủ
+KIT.art(S, { x: 11.43, y: 1.8, z: 3.55, w: 1.2, h: 0.75, seed: 9 });
+KIT.rug(S, { x: 11.43, z: 5.35, w: 2.4, d: 1.8, colors: ['#e2d6c6', '#8a4e45', '#b48c78'] });
+KIT.ac(S, { x: 8.1, z: 5.5, rot: Math.PI / 2 });
+KIT.switchPlate(S, { x: 9.65, z: 3.55, rot: 0 });
+KIT.plant(S, { x: 9.75, z: 7.6, s: 1.05, seed: 15 });
+KIT.ceilingLight(S, 11.45, 5.9);
+KIT.ceilingLight(S, 13.95, 5.0);
+
+KIT.ui(S);
+S.start();
+</script>
+</body>
+</html>

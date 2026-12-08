@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phòng ngủ 4 – Tầng +4.600</title>
+<link rel="stylesheet" href="css/room.css" />
+</head>
+<body>
+<div id="hud"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./js/vendor/three.module.js",
+  "three/addons/": "./js/vendor/addons/"
+} }
+</script>
+
+<script type="module">
+import KIT from './js/kit.js';
+
+// Phòng ngủ 4 – góc trên-phải (mo-ta-mat-bang.md mục 2.5, 2.6), đo trên ảnh phóng 2 lần.
+// Trục: trái x = 10 (tường 0,1), phải x = 15 và trên z = 0 (tường ngoài 0,2), dưới z = 3,5.
+const room = {
+  name: 'Phòng ngủ 4', level: '+4.600',
+  x: [10, 15], z: [0, 3.5], H: 3.2,
+  sun: [5, 8, -3],
+  ref: [855, 25, 1270, 275],
+  views: [
+    { name: 'Tổng quan', pos: [8.6, 4.8, 6.4], tgt: [12.8, 0.4, 1.6] },
+    { name: 'Từ trên', pos: [12.9, 9, 1.8], tgt: [12.9, 0, 1.75] },
+    { name: 'Từ cửa', pos: [10.45, 1.6, 3.0], tgt: [12.8, 0.9, 0.9] },
+    { name: 'Từ ban công', pos: [15.7, 1.6, 2.9], tgt: [12.6, 0.9, 1.2] },
+    { name: 'Ngoài ban công', pos: [19.5, 4.5, 2.2], tgt: [13.5, 0.6, 1.8] },
+  ],
+  notes: [
+    ['Theo bản vẽ', [
+      'Lọt lòng ≈ 4,85 × 3,35 m (trục 5 × 3,5 m).',
+      'Giường đôi 1,6 × 2,0 m kê đầu sát tường trên, nằm giữa phòng (tâm x ≈ 12,46).',
+      'Tường trên có ô cửa sổ rộng x ≈ 11,0 → 13,9, ngay sau đầu giường.',
+      'Cửa đi tường trái z ≈ 2,3 → 3,15, bản lề phía dưới, mở vào phòng.',
+      'Tường phải: cửa kính z ≈ 0,6 → 2,35; cửa ra ban công z ≈ 2,42 → 3,3, bản lề phía dưới, mở ra ngoài.',
+      'Tủ áo âm tường góc dưới-phải x ≈ 13,0 → 14,9, sâu ≈ 0,38 m, nằm trên WC master và mở về phòng này.',
+      'Ban công x 15,1 → 16,15, z ≈ 0,45 → 3,45, lát gạch.',
+    ]],
+    ['Thêm cho đủ', [
+      'Rèm ngắn trên đầu giường, thảm, máy lạnh, đèn trần, đèn bàn, chậu cây (trong phòng và ngoài ban công), lan can kính ban công.',
+    ]],
+    ['Giả định chờ duyệt', [
+      'Cửa sổ sau đầu giường: bệ 1,2 m, đỉnh 2,4 m, để đầu giường (cao 1,15 m) không che kính.',
+      'Cửa kính ra ban công: bệ 0,5 m, đỉnh 2,4 m. Tủ áo cao 2,4 m, phần trên bít tường.',
+    ]],
+  ],
+};
+
+const S = KIT.stage(room);
+const { box, mat } = KIT;
+
+KIT.floor(S, { x: [10.05, 14.9], z: [0.1, 3.45], kind: 'planks' });
+KIT.walls(S, [
+  { a: [10, 0], b: [15, 0], t: 0.2, ops: [{ type: 'window', from: 11.0, to: 13.9, sill: 1.2, head: 2.4, curtain: true, curtainTo: 1.18 }] },
+  { a: [10, 0], b: [10, 3.5], t: 0.1, ops: [{ type: 'door', from: 2.3, to: 3.15, hinge: 3.15, swing: 'in', open: 80 }] },
+  { a: [15, 0], b: [15, 3.5], t: 0.2, ops: [
+    { type: 'window', from: 0.6, to: 2.35, sill: 0.5, head: 2.4 },
+    { type: 'door', from: 2.42, to: 3.3, hinge: 3.3, swing: 'out', open: 70 },
+  ] },
+  { a: [10, 3.5], b: [13.0, 3.5], t: 0.1 },
+  { a: [13.0, 3.5], b: [13.0, 3.93], t: 0.1, noSkirt: true },     // vách bên tủ áo
+  { a: [12.95, 3.93], b: [15, 3.93], t: 0.1, noSkirt: true },     // lưng tủ áo = tường trên WC master
+]);
+KIT.columns(S, [[10, 0], [15, 0], [10, 3.5], [15, 3.5]]);
+
+// --- Ban công
+KIT.floor(S, { x: [15.1, 16.15], z: [0.45, 3.45], kind: 'balcony', y: -0.03, rough: 0.5, slabBox: [15.1, 16.2, 0.4, 3.5], ceiling: false });
+KIT.railing(S, [[15.1, 0.45], [16.15, 0.45], [16.15, 3.45], [15.1, 3.45]], { y: -0.03 });
+
+// --- Theo bản vẽ
+KIT.bed(S, { x: 12.46, z: 0.1 + 1.08, w: 1.6, l: 2.0, cover: KIT.fab('#e6e1d6', 71), accent: KIT.fab('#7c8f6a', 72) });
+KIT.nightstand(S, { x: 11.36, z: 0.32 });
+KIT.nightstand(S, { x: 13.56, z: 0.32 });
+KIT.wardrobe(S, { x: [13.05, 14.9], z: [3.55, 3.88], face: '-z', h: 2.4 });
+box(1.95, 0.8, 0.43, mat.wall, 13.975, 2.4, 3.715, S.scene);   // bít phần trên tủ tới trần
+
+// --- Thêm cho đủ
+KIT.rug(S, { x: 12.46, z: 1.95, w: 2.4, d: 1.7, colors: ['#ddd3c0', '#5f6f55', '#a3a58a'] });
+KIT.ac(S, { x: 11.5, z: 3.45, rot: Math.PI });
+KIT.switchPlate(S, { x: 10.05, z: 2.15, rot: Math.PI / 2 });
+KIT.plant(S, { x: 14.6, z: 0.42, s: 1.0, seed: 12 });
+KIT.plant(S, { x: 15.65, z: 0.85, s: 1.15, seed: 13 });
+KIT.plant(S, { x: 15.65, z: 1.6, s: 0.9, seed: 14 });
+KIT.ceilingLight(S, 12.5, 1.75);
+
+KIT.ui(S);
+S.start();
+</script>
+</body>
+</html>

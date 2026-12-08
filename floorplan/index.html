@@ -218,13 +218,13 @@ ground.rotation.x = -Math.PI / 2; ground.position.set(7.5, -LOWER - 0.01, 4);
 // ================= Sàn từng phòng =================
 const ROOMS = [
   { name: 'Phòng ngủ 3', x: [0, 3.9], z: [0, 3.5], floor: 'wood', page: 'phong-ngu-3.html' },
-  { name: 'WC', x: [3.9, 5.9], z: [0, 2.2], floor: 'tile', small: true },
-  { name: 'Cầu thang', x: [5.9, 10], z: [0, 2.2], floor: 'stone', noBtn: true, ly: 3.9 },
+  { name: 'WC chung', x: [3.9, 5.9], z: [0, 2.2], floor: 'tile', small: true, page: 'wc-chung.html' },
+  { name: 'Cầu thang', x: [5.9, 10], z: [0, 2.2], floor: 'stone', ly: 3.9, page: 'cau-thang.html' },
   { name: 'Hành lang', x: [3.9, 10], z: [2.2, 3.5], floor: 'stone', noBtn: true },
-  { name: 'Phòng ngủ 4', x: [10, 15], z: [0, 3.5], floor: 'wood' },
+  { name: 'Phòng ngủ 4', x: [10, 15], z: [0, 3.5], floor: 'wood', page: 'phong-ngu-4.html' },
   { name: 'Phòng thờ', x: [0, 5], z: [3.5, 8], floor: 'woodDark' },
   { name: 'Thông tầng', x: [5, 8], z: [3.5, 8], floor: null },
-  { name: 'Phòng ngủ 5', x: [8, 15], z: [3.5, 8], floor: 'wood' },
+  { name: 'Phòng ngủ 5', x: [8, 15], z: [3.5, 8], floor: 'wood', page: 'phong-ngu-5.html' },
   { name: 'WC', x: [12.9, 15], z: [3.5, 7.1], floor: 'tile', small: true, lift: 0.004 },
   { name: 'Ban công', x: [-1.2, 0], z: [3.6, 6.5], floor: 'balcony', small: true, noBtn: true },
   { name: 'Ban công', x: [15, 16.1], z: [0.4, 3.5], floor: 'balcony', small: true, noBtn: true },

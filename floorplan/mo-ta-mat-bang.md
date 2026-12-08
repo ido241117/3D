@@ -52,6 +52,10 @@ Quy ước trong file này:
   - Bậc 17 và 19 là bậc thẳng ở cạnh trái, đi từ trên xuống.
   - Bậc 21 có mũi tên, ở góc dưới-trái, là chỗ thang ra hành lang.
 - Có nét cắt chéo ở cạnh trên (ngang bậc 11), tức là thang tiếp tục lên tầng trên.
+- Cách đọc khi dựng 3D (chờ duyệt):
+  - Bậc 1 → 21 là vế đi từ tầng dưới (±0,000) lên tầng này (+4,600), tới nơi ở bậc 21. Mỗi bậc cao ≈ 0,219 m.
+  - Phần từ bậc 1 tới nét cắt là vế đi tiếp lên tầng trên. Vế này bắt đầu ở góc dưới-phải, cùng mặt bằng với vế dưới.
+  - Mép hành lang phía trên giếng thang (x 6,9 → 8,95) cần lan can.
 
 ### 2.4 Hành lang
 - Dải nằm ngang z ≈2,2 → 3,5, chạy từ x ≈3,85 đến 10.
