@@ -18,6 +18,7 @@
 
 <script type="module">
 import KIT from './js/kit.js';
+import { furnishPN5 } from './js/rooms.js';
 
 // Phòng ngủ 5 (master) – dưới-phải (mo-ta-mat-bang.md mục 3.3), đo trên ảnh phóng 2 lần.
 // Trục: trên z = 3,5 (tường 0,1), trái x = 8, dưới z = 8, phải x = 15 (tường 0,2). WC: x 12,95 → 15, z 3,93 → 6,45.
@@ -55,7 +56,6 @@ const room = {
 };
 
 const S = KIT.stage(room);
-const { box, mat } = KIT;
 
 KIT.floor(S, { x: [8.1, 14.9], z: [3.55, 7.9], kind: 'planks' });
 KIT.floor(S, { x: [13.0, 14.9], z: [3.98, 6.4], kind: 'tile', y: 0.003, rough: 0.25, slab: false, ceiling: false });
@@ -74,37 +74,9 @@ KIT.walls(S, [
 ]);
 KIT.columns(S, [[10, 3.5], [15, 3.5], [10, 8], [15, 8]]);
 
-// --- Phòng ngủ
-KIT.bed(S, { x: 11.43, z: 3.55 + 1.08, w: 1.6, l: 2.0, cover: KIT.fab('#efe9df', 81), accent: KIT.fab('#a2655a', 82), headFab: KIT.fab('#8d8478', 83) });
-KIT.nightstand(S, { x: 10.38, z: 3.77 });
-KIT.nightstand(S, { x: 12.5, z: 3.77 });
-KIT.armchair(S, { x: 8.54, z: 7.55, rot: Math.PI, w: 0.66, d: 0.66 });
-KIT.armchair(S, { x: 9.22, z: 7.55, rot: Math.PI, w: 0.66, d: 0.66 });
-KIT.tvUnit(S, { x: [10.05, 12.85], z: [7.42, 7.9], face: '-z', tvX: -0.3 });
-
-// --- Khu thay đồ
-KIT.wardrobe(S, { x: [13.0, 14.6], z: [7.42, 7.9], face: '-z', h: 2.4 });
-box(0.25, S.H, 0.25, mat.wall, 14.775, 0, 7.53, S.scene);       // hộp kỹ thuật
-KIT.pouf(S, { x: 14.45, z: 7.0, r: 0.25 });
-
-// --- Tủ áo của Phòng ngủ 4 (quay lưng về phòng này)
+furnishPN5(S);                       // nội thất: js/rooms.js (dùng chung với mặt bằng tổng)
+// tủ áo của Phòng ngủ 4, quay lưng về phòng này (chỉ vẽ ở trang này, trang tổng đã có trong furnishPN4)
 KIT.wardrobe(S, { x: [13.05, 14.9], z: [3.55, 3.88], face: '-z', h: 2.4 });
-
-// --- WC master
-KIT.bathtub(S, { x: [13.0, 14.9], z: [3.98, 5.15], faucet: 'x0' });
-KIT.vanity(S, { x: 13.0 + 0.21, z: 5.73, rot: Math.PI / 2, w: 0.6, d: 0.42 });
-KIT.toilet(S, { x: 14.9 - 0.335, z: 5.83, rot: -Math.PI / 2 });
-KIT.towelBar(S, { x: 14.9, z: 5.3, rot: -Math.PI / 2, y: 1.35, w: 0.5 });
-KIT.exhaustFan(S, 14.0, 5.6);
-
-// --- Thêm cho đủ
-KIT.art(S, { x: 11.43, y: 1.8, z: 3.55, w: 1.2, h: 0.75, seed: 9 });
-KIT.rug(S, { x: 11.43, z: 5.35, w: 2.4, d: 1.8, colors: ['#e2d6c6', '#8a4e45', '#b48c78'] });
-KIT.ac(S, { x: 8.1, z: 5.5, rot: Math.PI / 2 });
-KIT.switchPlate(S, { x: 9.65, z: 3.55, rot: 0 });
-KIT.plant(S, { x: 9.75, z: 7.6, s: 1.05, seed: 15 });
-KIT.ceilingLight(S, 11.45, 5.9);
-KIT.ceilingLight(S, 13.95, 5.0);
 
 KIT.ui(S);
 S.start();

@@ -17,8 +17,8 @@
 </script>
 
 <script type="module">
-import * as THREE from 'three';
 import KIT from './js/kit.js';
+import { stairs, STAIR } from './js/rooms.js';
 
 // Cầu thang chữ U, 21 bậc, hai góc rẽ quạt (mo-ta-mat-bang.md mục 2.3), đo trên ảnh phóng 3 lần.
 // Đọc bản vẽ theo quy ước: bậc 1 → 21 là vế từ tầng dưới (±0,000) lên tầng này (+4,600), tới nơi ở bậc 21 (góc dưới-trái).
@@ -54,8 +54,7 @@ const room = {
 };
 
 const S = KIT.stage(room);
-const { box, cyl, mat, M } = KIT;
-const FLOOR_BELOW = -4.6, UP = 3.5, N = 21;
+const { FLOOR_BELOW } = STAIR;
 
 // --- Sàn: hành lang tầng này + sàn tầng dưới
 KIT.floor(S, { x: [3.82, 10], z: [2.12, 3.5], kind: 'stone', rough: 0.3, slabBox: [3.82, 10.05, 2.12, 3.62], ceiling: false });
@@ -71,77 +70,14 @@ KIT.walls(S, [
 ]);
 KIT.columns(S, [[10, 0]]);
 
-// --- Mặt bằng từng bậc (dùng chung cho vế dưới và vế lên)
-const XR = [8.95, 9.95], XL = [5.89, 6.9], ZT = [0.1, 1.11];
-const rect = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-const TREADS = [
-  null,
-  rect(...XR, 1.86, 2.12), rect(...XR, 1.62, 1.86), rect(...XR, 1.37, 1.62), rect(...XR, 1.11, 1.37),   // 1–4
-  [[8.95, 1.11], [9.95, 1.11], [9.95, 0.1]],                                                          // 5 rẽ quạt
-  [[8.95, 1.11], [9.95, 0.1], [8.95, 0.1]],                                                           // 6 rẽ quạt
-  ...[[8.71, 8.95], [8.45, 8.71], [8.18, 8.45], [7.93, 8.18], [7.7, 7.93], [7.42, 7.7], [7.16, 7.42], [6.9, 7.16]]
-    .map(([a, b]) => rect(a, b, ...ZT)),                                                               // 7–14
-  [[6.9, 1.11], [6.9, 0.1], [5.89, 0.1]],                                                             // 15 rẽ quạt
-  [[6.9, 1.11], [5.89, 0.1], [5.89, 1.11]],                                                           // 16 rẽ quạt
-  rect(...XL, 1.11, 1.37), rect(...XL, 1.37, 1.62), rect(...XL, 1.62, 1.86), rect(...XL, 1.86, 2.12),  // 17–20
-];
-// điểm trên mép trong (phía giếng) của từng bậc, để dựng tay vịn
-const INNER = [null,
-  [8.95, 1.99], [8.95, 1.74], [8.95, 1.49], [8.95, 1.24], [8.95, 1.11], [8.95, 1.11],
-  [8.83, 1.11], [8.58, 1.11], [8.31, 1.11], [8.05, 1.11], [7.81, 1.11], [7.56, 1.11], [7.29, 1.11], [7.03, 1.11],
-  [6.9, 1.11], [6.9, 1.11], [6.9, 1.24], [6.9, 1.49], [6.9, 1.74], [6.9, 1.99],
-];
-
-const tread = M(0xffffff, { map: KIT.mat.woodM.map, roughness: 0.45 });
-function flight(base, rise, upto, parent) {
-  for (let n = 1; n <= upto; n++) {
-    const top = base + n * rise;
-    KIT.prism(S, TREADS[n], top - 0.03, 0.03, tread, parent);
-    // thân bậc bê tông; 4 bậc đầu vế dưới đặc tới sàn
-    const bottom = base === FLOOR_BELOW && n <= 4 ? FLOOR_BELOW : top - 0.25;
-    KIT.prism(S, TREADS[n], bottom, top - 0.03 - bottom, mat.concrete, parent);
-  }
-  // tay vịn gỗ + con tiện theo mép trong
-  const pts = [];
-  for (let n = 1; n <= upto; n++) {
-    let y = base + n * rise;
-    if (n === 5 || n === 15) continue;                         // góc rẽ quạt: lấy 1 điểm ở giữa hai bậc
-    if (n === 6 || n === 16) y -= rise / 2;
-    const [x, z] = INNER[n];
-    pts.push(new THREE.Vector3(x, y + 0.9, z));
-    box(0.025, 0.9, 0.025, mat.alu, x, y, z, parent);
-  }
-  if (pts.length > 1) {
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * 12, 0.025, 10, false), mat.woodD);
-    tube.castShadow = true; parent.add(tube);
-  }
-}
-const lower = new THREE.Group(), upCut = new THREE.Group(), upFull = new THREE.Group();
-S.scene.add(lower, upCut, upFull);
-flight(FLOOR_BELOW, -FLOOR_BELOW / N, 20, lower);
-flight(0, UP / N, 11, upCut);
-flight(0, UP / N, 20, upFull);
-upFull.visible = false;
+// --- Bậc thang, tay vịn, lan can, đèn thả: js/rooms.js (dùng chung với mặt bằng tổng)
+const { upCut, upFull } = stairs(S);
 KIT.ui(S);
 S.button('Vế lên: tới nét cắt', (b) => {
   const full = !upFull.visible;
   upFull.visible = full; upCut.visible = !full;
   b.textContent = full ? 'Vế lên: đủ' : 'Vế lên: tới nét cắt';
 });
-
-// --- Lan can mép hành lang trên giếng thang
-KIT.railing(S, [[6.9, 2.12], [8.95, 2.12]]);
-
-// --- Đèn thả xuyên giếng thang
-{
-  cyl(0.004, 0.004, S.H + 1.5, mat.dark, 7.92, -1.5, 1.6, S.scene, 6);
-  const g = KIT.M(0xffffff, { emissive: 0xffe2b0, emissiveIntensity: 0 });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 32, 20), g);
-  ball.position.set(7.92, -1.7, 1.6); S.scene.add(ball);
-  S.glow.push({ m: g, on: 1.6 });
-  const l = new THREE.PointLight(0xffd9a0, 0, 12, 2); l.position.set(7.92, -1.7, 1.6);
-  S.scene.add(l); S.lamps.push({ light: l, on: 9 });
-}
 
 S.start();
 </script>

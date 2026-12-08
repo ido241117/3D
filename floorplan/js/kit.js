@@ -5,6 +5,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { perfGuard } from './perf.js';
 
 const KIT = {};
 export default KIT;
@@ -253,6 +254,15 @@ KIT.stage = function (room) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.minDistance = 0.3; controls.maxDistance = span * 6;
+  // room.cam: giới hạn camera cho trang xem từ ngoài (khoảng cách, góc nghiêng, vùng kéo ngang, tự xoay)
+  const cam = room.cam || {};
+  if (cam.minDist) controls.minDistance = cam.minDist;
+  if (cam.maxDist) controls.maxDistance = cam.maxDist;
+  if (cam.minPolar != null) controls.minPolarAngle = cam.minPolar;
+  if (cam.maxPolar != null) controls.maxPolarAngle = cam.maxPolar;
+  if (cam.rotateSpeed) controls.rotateSpeed = cam.rotateSpeed;
+  controls.dampingFactor = cam.damping ?? 0.08;
+  controls.autoRotateSpeed = cam.autoRotateSpeed ?? 0.45;
 
   const hemi = new T.HemisphereLight(0xffffff, 0xa89b88, 0.6);
   const sun = new T.DirectionalLight(0xfff1dc, 3);
@@ -260,7 +270,7 @@ KIT.stage = function (room) {
   sun.position.set(cx + sd[0], sd[1], cz + sd[2]);
   sun.target.position.set(cx, 0, cz);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(room.shadow || 2048, room.shadow || 2048);
   const r = span * 0.8 + 1;
   Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.5, far: 40 });
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02;
@@ -269,11 +279,36 @@ KIT.stage = function (room) {
   const S = {
     renderer, scene, camera, controls, hemi, sun, room, cx, cz, span, H: room.H || 3.2, LOW: 1.0,
     walls: [], columns: [], doors: [], lamps: [], glow: [], ticks: [],
-    ceiling: group(scene), wallMode: 'auto', night: false, doorsOpen: true, fly: null,
+    ceiling: group(scene), wallMode: room.wallMode || 'auto', night: false, doorsOpen: true, fly: null,
+    lite: !!room.lite,                                       // lite: không tạo đèn điểm cho đèn bàn (trang tổng, nhiều phòng)
   };
 
-  S.flyTo = (pos, tgt) => { S.fly = { pos: new T.Vector3(...pos), tgt: new T.Vector3(...tgt) }; };
-  controls.addEventListener('start', () => { S.fly = null; });
+  // bay camera theo cung tròn quanh điểm nhìn (không cắt thẳng xuyên tường), có gia tốc mềm
+  S.flyTo = (pos, tgt, dur = 1.5) => {
+    const t0 = controls.target.clone(), t1 = new T.Vector3(...tgt);
+    const o0 = new T.Spherical().setFromVector3(camera.position.clone().sub(t0));
+    const o1 = new T.Spherical().setFromVector3(new T.Vector3(...pos).sub(t1));
+    let dth = o1.theta - o0.theta;
+    dth = ((((dth + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;   // đi đường vòng ngắn nhất
+    S.fly = { t: 0, dur, t0, t1, o0, o1, dth };
+  };
+  const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  const sph = new T.Spherical(), off = new T.Vector3();
+  function stepFly(dt) {
+    const f = S.fly; f.t = Math.min(1, f.t + dt / f.dur);
+    const k = ease(f.t);
+    controls.target.lerpVectors(f.t0, f.t1, k);
+    sph.set(f.o0.radius * Math.pow(f.o1.radius / f.o0.radius, k), f.o0.phi + (f.o1.phi - f.o0.phi) * k, f.o0.theta + f.dth * k);
+    camera.position.copy(controls.target).add(off.setFromSpherical(sph));
+    if (f.t >= 1) S.fly = null;
+  }
+  // tự xoay chậm khi người dùng để yên một lúc
+  let idle = 0;
+  controls.addEventListener('start', () => { S.fly = null; idle = 0; controls.autoRotate = false; });
+  controls.addEventListener('end', () => { idle = 0; });
+  const panMin = cam.panBox ? new T.Vector3(cam.panBox[0], cam.panBox[4] ?? -1, cam.panBox[2]) : null;
+  const panMax = cam.panBox ? new T.Vector3(cam.panBox[1], cam.panBox[5] ?? 2, cam.panBox[3]) : null;
+  const before = new T.Vector3();
 
   // đêm: tắt nắng, bật đèn; lưu envMapIntensity gốc để trả lại
   let envBase = null;
@@ -310,13 +345,16 @@ KIT.stage = function (room) {
   }
   const clock = new T.Clock();
   function tick() {
+    if (S.stopped) return;                                   // máy quá yếu: perfGuard đã dừng trang
     const dt = Math.min(clock.getDelta(), 0.05);
-    if (S.fly) {
-      const k = 1 - Math.pow(0.015, dt);
-      camera.position.lerp(S.fly.pos, k); controls.target.lerp(S.fly.tgt, k);
-      if (camera.position.distanceTo(S.fly.pos) < 0.005) S.fly = null;
-    }
+    if (S.fly) { stepFly(dt); idle = 0; }
+    else if (cam.autoRotate) { idle += dt; if (idle > (cam.idle ?? 6)) controls.autoRotate = true; }
     controls.update();
+    if (panMin) {                                            // giữ điểm nhìn trong vùng cho phép, dời camera theo
+      before.copy(controls.target);
+      controls.target.clamp(panMin, panMax);
+      camera.position.add(before.subVectors(controls.target, before));
+    }
     updateCut(); updateDoors(dt);
     S.ceiling.visible = camera.position.y < S.H - 0.05;      // trần và đèn trần chỉ hiện khi nhìn từ dưới trần
     for (const f of S.ticks) f(dt);
@@ -324,12 +362,24 @@ KIT.stage = function (room) {
     requestAnimationFrame(tick);
   }
   S.start = () => {
+    // mở trang: camera từ xa, cao và lệch một góc, lượn vòng vào góc nhìn đầu tiên
     const v = room.views[0];
-    camera.position.set(v.pos[0] + 3, v.pos[1] + 4, v.pos[2] + 4);
     controls.target.set(...v.tgt);
-    S.flyTo(v.pos, v.tgt);
+    const o = new T.Spherical().setFromVector3(new T.Vector3(...v.pos).sub(controls.target));
+    o.radius *= room.introZoom ?? 1.6; o.theta -= room.introTurn ?? 0.9; o.phi = Math.max(0.15, o.phi * 0.6);
+    camera.position.copy(controls.target).add(new T.Vector3().setFromSpherical(o));
+    S.flyTo(v.pos, v.tgt, room.introDur ?? 2.4);
     updateDoors(10);
     tick();
+    perfGuard(renderer, scene, camera, {
+      lowQuality: () => {                                    // hạ chất lượng: độ phân giải 1×, bóng đổ nhỏ và rẻ hơn
+        renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+        renderer.shadowMap.type = T.PCFShadowMap;
+        sun.shadow.mapSize.set(1024, 1024);
+        if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      },
+      stop: () => { S.stopped = true; },
+    });
   };
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -545,8 +595,16 @@ KIT.tableLamp = function (S, parent, x, y, z) {
   const bulb = glowMat(0xffffff, 0xffe2b0, 3);
   const b = add(new T.Mesh(new T.SphereGeometry(0.03, 16, 12), bulb.m), parent); b.position.set(x, y + 0.42, z); b.castShadow = false;
   S.glow.push(sh, bulb);
+  if (S.lite) return;
   const l = new T.PointLight(0xffc98a, 0, 5, 2); l.position.set(x, y + 0.45, z);
   parent.add(l); S.lamps.push({ light: l, on: 1.6 });
+};
+
+// Dựng một phòng trong cảnh chung (trang tổng): tường/sàn của phòng lấy "bên trong" theo tâm phòng đó
+KIT.sub = function (S, x, z) {
+  const R = Object.create(S);
+  R.cx = (x[0] + x[1]) / 2; R.cz = (z[0] + z[1]) / 2; R.room = { ...S.room, x, z };
+  return R;
 };
 
 // ================= Nội thất =================
@@ -607,6 +665,8 @@ KIT.rug = function (S, o) {
   const m = M(0xffffff, { map: rugTex(o.colors || ['#d9cdb8', '#7d5a44', '#a88b6e']), roughness: 1 });
   const r = rbox(o.w, 0.012, o.d, 0.005, m, o.x, 0.003, o.z, S.scene);
   r.rotation.y = o.rot || 0; r.castShadow = false;
+  if (o.y) r.position.y += o.y;
+  return r;
 };
 
 // Máy lạnh treo tường: mặt sau áp tường ở phía -z cục bộ
@@ -821,9 +881,9 @@ KIT.ui = function (S) {
   const row = (title) => { const d = document.createElement('div'); d.className = 'row'; d.innerHTML = `<span class="lbl">${title}</span>`; return d; };
 
   hud.innerHTML = `
-    <div class="top"><a class="back" href="index.html">← Mặt bằng tổng</a><button id="hudToggle" class="alt" title="Thu gọn">–</button></div>
+    <div class="top"><a class="back" href="${R.back ? R.back[0] : 'index.html'}">${R.back ? R.back[1] : '← Mặt bằng tổng'}</a><button id="hudToggle" class="alt" title="Thu gọn">–</button></div>
     <h1>${R.name}</h1>
-    <div class="meta">Tầng ${R.level} · ${fmt(R.x[1] - R.x[0])} × ${fmt(R.z[1] - R.z[0])} m theo trục · trần ${fmt(S.H)} m (đề xuất)</div>
+    <div class="meta">${R.meta || `Tầng ${R.level} · ${fmt(R.x[1] - R.x[0])} × ${fmt(R.z[1] - R.z[0])} m theo trục · trần ${fmt(S.H)} m (đề xuất)`}</div>
     <div id="hudBody"></div>`;
   const body = hud.querySelector('#hudBody');
 
@@ -834,7 +894,7 @@ KIT.ui = function (S) {
   const rw = row('Tường');
   const modes = [['auto', 'Tự cắt'], ['full', 'Đầy đủ'], ['low', 'Thấp']];
   const mb = modes.map(([k, label]) => { const b = btn(label); b.onclick = () => { S.wallMode = k; mb.forEach((x) => x.classList.toggle('on', x === b)); }; rw.appendChild(b); return b; });
-  mb[0].classList.add('on');
+  mb[modes.findIndex(([k]) => k === S.wallMode)].classList.add('on');
   body.appendChild(rw);
 
   const ro = row('Khác');
