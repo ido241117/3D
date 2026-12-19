@@ -1,7 +1,7 @@
 // Toàn bộ phần tạc rồng (chạy trong Web Worker, xem worker.js).
 // Toạ độ: x hướng mõm, y lên, z sang hai bên; đơn vị tuỳ ý (~1 = nửa chiều dài đầu).
 import * as THREE from '../../floorplan/js/vendor/three.module.js';
-import { Sculpt, MAT, ellipsoid, lens, local, polyDist } from './sdf.js';
+import { Sculpt, ellipsoid, lens, local, polyDist } from './sdf.js';
 
 // ---------- Hình học hỗ trợ ----------
 const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
@@ -69,14 +69,12 @@ function lock(S, b, dir, curl, L, r, opt = {}) {
 
 // Hàng răng nhọn xếp theo cung elip quanh tâm (cx, 0); dy < 0 răng chĩa xuống, > 0 chĩa lên
 function teeth(S, cx, y, rx, rz, n, span, dy, r0) {
-  const m0 = S.mat; S.mat = MAT.tooth;
   for (let i = 0; i < n; i++) {
     const f = -span + 2 * span * i / (n - 1), x = cx + rx * Math.cos(f), z = rz * Math.sin(f);
     const front = 1 - 0.35 * Math.abs(f) / span;          // răng cửa dài hơn răng hàm
     S.chain([[x, y, z], [x + 0.01 * Math.cos(f), y + dy * 0.55 * front, z * 1.01], [x + 0.02 * Math.cos(f), y + dy * front, z * 1.02]],
       [r0, r0 * 0.7, 0.012], { k: 0.025 });
   }
-  S.mat = m0;
 }
 
 // ---------- Tạc phần đầu (không gồm hàm dưới) ----------
@@ -84,107 +82,99 @@ export function carveHead() {
   const S = new Sculpt();
   for (const { c, s } of BODY) ellOp(S, [c[0], c[1], 0], s, 0.18);
 
-  // Chùm xoắn trên mũi (theo ảnh mẫu): các bầu chồng lên nhau, so le trước/sau, nhỏ dần lên chóp
-  const BULBS = [
-    { c: [1.55, -0.25], r: 0.42, z: 0.5 },  { c: [1.3, 0.45], r: 0.5, z: 0.48 },  { c: [1.48, 1.12], r: 0.44, z: 0.42 },
-    { c: [1.25, 1.7], r: 0.37, z: 0.36 },   { c: [1.42, 2.22], r: 0.29, z: 0.29 }, { c: [1.28, 2.64], r: 0.21, z: 0.21 },
-    { c: [1.38, 2.96], r: 0.15, z: 0.15 },
-  ];
-  S.mat = MAT.crest;
-  for (const b of BULBS) ellOp(S, [b.c[0], b.c[1], 0], [b.r, b.r, b.z], 0.12);
-  // chóp nhọn cong ra trước
-  S.chain(curvePts([[1.36, 3.0, 0], [1.4, 3.35, 0], [1.6, 3.7, 0], [1.9, 3.95, 0]], 24), cone(0.14, 0.9), { k: 0.06 });
-  // gờ cuộn chữ C ôm mép trước mỗi bầu (như nét xoắn trong ảnh)
-  BULBS.slice(1).forEach((b, k) => {
-    const s0 = k % 2 ? 1 : -1, pts = [];
-    for (let i = 0; i <= 20; i++) {
-      const a = -1.2 + 2.4 * i / 20;
-      pts.push([b.c[0] + s0 * Math.cos(a) * b.r * 0.92, b.c[1] + Math.sin(a) * b.r * 0.92, 0]);
-    }
-    S.chain(pts, t => b.r * 0.16 * Math.sin(Math.PI * t) ** 0.5 + 0.01, { k: 0.04 });
-  });
+  // Mào lửa uốn từ sống mũi, hai gân cuộn đối xứng.
+  const flame = (xy, r) => S.chain(curvePts(xy.map(([x,y]) => [x,y,0]), 60),
+    t => r * (1-t)**0.72 + 0.009, { k: 0.055 });
+  flame([[1.48,-0.3],[1.59,0.23],[1.31,0.83],[1.25,1.39],[1.58,2.05],[1.54,2.52],[1.28,2.97]],0.49);
+  flame([[1.48,0.12],[1.94,0.5],[2.02,1.06],[1.82,1.56],[1.85,1.97]],0.26);
+  flame([[1.31,0.56],[0.93,1.02],[0.94,1.62],[1.19,2.09]],0.22);
+  // Gân nổi bám theo độ thon của mào, cuộn xoắn ở chân.
+  S.chain(curvePts([[1.52,0.296,0.423],[1.397,0.191,0.379],[1.502,0.067,0.43],
+    [1.75,0.15,0.404],[1.773,0.396,0.345],[1.38,0.87,0.329],[1.266,1.314,0.307],
+    [1.52,1.95,0.21],[1.607,2.32,0.142],[1.456,2.735,0.062]], 85),
+    cone(0.085,0.7), { k:0.021, mirror:true });
+  S.chain(curvePts([[1.608,0.444,0.391],[1.275,0.62,0.347],[1.095,0.92,0.267],
+    [1.072,1.294,0.232],[1.253,1.779,0.188]], 45),
+    spindle(0.053), { k:0.02, mirror:true });
+  S.chain(curvePts([[1.69,0.534,0.295],[1.916,0.77,0.196],[2.0,1.087,0.161],
+    [1.838,1.553,0.092]], 40), spindle(0.047), { k:0.02, mirror:true });
+
+  ellOp(S, [0.85,0.02,0], [0.57,0.346,0.43], 0.16);
+  // Nếp trán nối sống mũi với bờm gáy.
+  for (const [i,z] of [0,0.268,0.495].entries()) {
+    const d = 0.075*i*i;
+    const path = [[1.27,-0.055,z*0.63],[0.907,0.25-d*0.5,z],[0.543,0.622-d*0.64,z],
+      [0.048,0.785-d*0.62,z],[-0.574,0.865-d*0.6,z],[-0.97,1.08-d,z]];
+    S.chain(curvePts(path), spindle(0.135-i*0.021), { k:0.084, mirror:i>0 });
+  }
 
   // Cánh mũi phồng hai bên chóp mõm, lỗ mũi khoét
-  S.mat = MAT.skin;
-  ellOp(S, [1.72, -0.42, 0.28], [0.22, 0.16, 0.16], 0.08, 'add', true);
-  S.cut = MAT.mouth;
-  ellOp(S, [1.86, -0.4, 0.3], [0.07, 0.06, 0.07], 0.02, 'sub', true);
-  S.cut = -1;
+  ellOp(S, [1.76,-0.302,0.32], [0.313,0.236,0.226], 0.125, 'add', true);
+  S.chain(curvePts([[0.55,0.014,0.57],[0.92,-0.155,0.495],[1.37,-0.16,0.44],
+    [1.75,-0.049,0.414],[1.98,-0.16,0.4]]), spindle(0.109), { k:0.08, mirror:true });
+  ellOp(S, [1.96,-0.236,0.438], [0.14,0.103,0.129], 0.025, 'sub', true);
   // Lòng miệng: khoét dưới hàm trên
-  S.mat = MAT.skin; S.cut = MAT.mouth;
   ellOp(S, [0.6, -0.95, 0], [0.95, 0.14, 0.42], 0.05, 'sub');
-  S.cut = -1;
   // Răng trên + nanh
   teeth(S, 0.9, -0.82, 0.78, 0.46, 13, 1.9, -0.17, 0.055);
-  S.mat = MAT.tooth;
 
   // ----- Hai bên (đối xứng) -----
-  // Mắt
-  const ex = 0.25, ey = -0.28;
-  const E = frame(V(...onSkin(ex, ey, -0.06)), new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), normalAt(ex, ey).lerp(V(0, 0, 1), 0.5).normalize()));
-  const ell = (c, s) => local(E.inv, ellipsoid(...c, ...s));
-  // vòng elip trong hệ mắt: tâm lệch (dx, dy), bán trục (rx, ry), nhô ra z; a0 → a1; fy(a) nâng/hạ thêm
-  const ring = (rx, ry, z, a0, a1, n, fy = () => 0) => Array.from({ length: n + 1 }, (_, i) => {
-    const a = a0 + (a1 - a0) * i / n; return E.to(Math.cos(a) * rx, Math.sin(a) * ry + fy(a), z);
+  // Mắt xếch. Xoay cả hốc, mí và tròng theo mặt phẳng gò má.
+  const ex = 0.23, ey = -0.205;
+  const axis = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), normalAt(ex, ey));
+  axis.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -0.29));
+  const E = frame(V(...onSkin(ex, ey, -0.055)), axis);
+  function oval(c, r, k, cut = false) {
+    const box = [...c.map((v,i) => v - r[i]), ...c.map((v,i) => v + r[i])];
+    S[cut ? 'sub' : 'add'](local(E.inv, ellipsoid(...c, ...r)), bbOf(E, box), k, true);
+  }
+  function stroke(points, radius, k = 0.04) {
+    S.chain(curvePts(points.map(p => E.to(...p))), radius, { k, mirror: true });
+  }
+  oval([-0.08,-0.32,-0.11], [0.61,0.25,0.26], 0.15);
+  oval([0,0,0.11], [0.5,0.285,0.22], 0.055, true);
+  oval([0,0,-0.005], [0.46,0.225,0.24], 0.035);
+  oval([-0.08,-0.255,0.012], [0.456,0.103,0.146], 0.045);
+  // Tròng nhô nhẹ về phía mõm, đồng tử lõm sâu bắt bóng.
+  oval([0.085,-0.014,0.157], [0.182,0.177,0.118], 0.015);
+  const iris = Array.from({length: 41}, (_,i) => {
+    const a = i * Math.PI / 20;
+    return E.to(0.087 + Math.cos(a)*0.139, -0.014 + Math.sin(a)*0.147, 0.223);
   });
-  // Gò má dưới-sau mắt và gờ xương mày đè lên mắt (mày hạ thấp về phía mõm cho mặt dữ)
-  S.mat = MAT.skin;
-  { const c = [-0.05, -0.62]; ellOp(S, [c[0], c[1], zAt(...c) - 0.22], [0.5, 0.3, 0.3], 0.16, 'add', true); }
-  S.chain(ring(0.64, 0.5, 0.1, 0.1, 2.95, 40, a => 0.06 - 0.12 * Math.cos(a)), spindle(0.17, 0.5), { k: 0.1, mirror: true });
-  // Nhãn cầu hình hạnh nhân
-  S.mat = MAT.eye;
-  S.add(ell([0, 0, 0], [0.44, 0.36, 0.24]), bbOf(E, [-0.44, -0.36, -0.24, 0.44, 0.36, 0.24]), 0.05, true);
-  S.mat = MAT.crest;
-  S.chain(ring(0.47, 0.38, 0.07, -0.2, Math.PI + 0.2, 40), spindle(0.075, 0.45), { k: 0.04, mirror: true });          // mí trên
-  S.chain(ring(0.46, 0.37, 0.05, Math.PI + 0.25, 2 * Math.PI - 0.25, 30), spindle(0.045, 0.5), { k: 0.03, mirror: true }); // mí dưới
-  S.chain(ring(0.34, 0.31, 0.15, 0, 2 * Math.PI, 48), 0.02, { sub: true, k: 0.012, mirror: true });                 // rãnh viền tròng
-  S.mat = MAT.iris;
-  S.add(ell([0, 0, 0.155], [0.25, 0.25, 0.1]), bbOf(E, [-0.25, -0.25, 0.05, 0.25, 0.25, 0.26]), 0.02, true);   // tròng
-  S.cut = MAT.pupil;
-  S.sub(ell([0, 0, 0.32], [0.11, 0.12, 0.12]), bbOf(E, [-0.11, -0.12, 0.2, 0.11, 0.12, 0.45]), 0.015, true);  // con ngươi khoét
-  S.cut = -1; S.mat = MAT.crest;
-  // Lông mày lửa: các lọn mọc từ gờ mày, vuốt ngược lên-ra sau, chóp cuộn
-  [[0.55, 0.62, 0.14], [1.1, 0.78, 0.15], [1.65, 0.8, 0.14], [2.2, 0.62, 0.12]].forEach(([a, L, r], i) => {
-    const b = V(...E.to(Math.cos(a) * 0.6, Math.sin(a) * 0.5 + 0.06 - 0.12 * Math.cos(a), 0.16));
-    lock(S, b, V(-0.9, 0.55 + i * 0.05, 0.3).normalize(), V(0.2, 1, 0.1).normalize(), L, r, { mirror: true });
-  });
+  S.chain(iris, 0.026, {k:0.012, mirror:true});
+  oval([0.103,-0.014,0.248], [0.093,0.124,0.158], 0.012, true);
+  // Chừa một gờ nhỏ ở góc trên đồng tử để bắt sáng.
+  oval([0.049,0.047,0.242], [0.035,0.037,0.04], 0.009);
+  stroke([[-0.51,0.02,0.02],[-0.25,0.117,0.145],[0.05,0.14,0.213],
+    [0.32,0.084,0.143],[0.48,-0.025,0.005]], spindle(0.066), 0.024);
+  stroke([[-0.56,0.03,0.015],[-0.24,-0.162,0.135],[0.08,-0.198,0.148],
+    [0.34,-0.128,0.11],[0.48,0,0.005]], spindle(0.049), 0.026);
+  // Mày lửa gập xuống đầu mắt, hất ngược về thái dương.
+  stroke([[0.58,-0.08,-0.09],[0.49,0.105,0.032],[0.3,0.207,0.117],
+    [-0.08,0.293,0.14],[-0.52,0.29,0.065],[-0.92,0.47,-0.11]], spindle(0.175,0.48), 0.095);
+  stroke([[0.37,0.17,0.135],[0.16,0.346,0.197],[-0.25,0.409,0.17],
+    [-0.55,0.62,0.105],[-0.57,0.86,0.025]], cone(0.126), 0.05);
+  stroke([[0.08,0.26,0.23],[-0.29,0.31,0.247],[-0.73,0.265,0.164],
+    [-1.16,0.49,0.045]], cone(0.098), 0.03);
+  stroke([[-0.28,0.16,0.11],[-0.6,0.129,0.178],[-0.94,0.17,0.135],
+    [-1.35,0.29,0.08]], cone(0.091), 0.04);
+  // Nếp má lượn từ khoé mũi thành vòng xoắn dưới đuôi mắt.
+  stroke([[0.69,-0.034,-0.21],[0.37,-0.248,0.021],[0.03,-0.36,0.132],
+    [-0.46,-0.403,0.18],[-0.69,-0.224,0.154],[-0.55,-0.105,0.147],
+    [-0.438,-0.228,0.155],[-0.531,-0.267,0.156]], spindle(0.089,0.43), 0.035);
+  stroke([[0.27,-0.33,0.024],[-0.01,-0.492,0.09],[-0.39,-0.555,0.12],
+    [-0.78,-0.438,0.115],[-1.11,-0.52,0.095]], spindle(0.072), 0.045);
   // Môi trên cuộn dày ôm hàm răng, cong hếch lên ở chóp mõm
-  S.mat = MAT.skin;
   S.chain(Array.from({ length: 41 }, (_, i) => { const f = 0.06 + i / 40 * 1.9;
     return [0.9 + 0.88 * Math.cos(f), -0.76 + 0.09 * (1 - f / 1.96) ** 2, 0.5 * Math.sin(f)]; }),
     t => 0.07 + 0.025 * Math.sin(Math.PI * t), { k: 0.06, mirror: true });
   S.chain(curvePts([[1.76, -0.69, 0.06], [1.92, -0.6, 0.08], [1.97, -0.47, 0.07]], 12), cone(0.07, 0.6), { k: 0.05, mirror: true });
   ellOp(S, [0.42, -0.82, 0.5], [0.13, 0.11, 0.1], 0.06, 'add', true);   // nếp khoé miệng
-  // Nếp da nổi trên má, từ khoé miệng cuộn lên dưới mắt
-  [[[0.55, -0.6], [0.25, -0.75], [-0.1, -0.72], [-0.3, -0.5], [-0.2, -0.38]],
-   [[0.75, -0.45], [0.55, -0.5], [0.4, -0.62]]].forEach((pts, i) => {
-    S.chain(curvePts(pts.map(([x, y]) => onSkin(x, y, 0.08)), 30), cone(0.045 - i * 0.01, 0.5), { k: 0.04, mirror: true });
-  });
-  S.mat = MAT.crest;
-
-  // Mày lửa
-  [
-    [[0.05, 0.22], [-0.3, 0.32], [-0.6, 0.2], [-0.95, 0.42], [-1.15, 0.62]],
-    [[0.0, 0.05], [-0.35, 0.1], [-0.7, -0.02], [-1.05, 0.12]],
-    [[-0.05, -0.12], [-0.35, -0.12], [-0.6, -0.25], [-0.85, -0.18]],
-  ].forEach((pts, i) => {
-    const P = curvePts(pts.map(([x, y]) => onSkin(x, y, 0.01)), 40).map(([x, y]) => onSkin(x, y, 0.01));
-    S.chain(P, cone(0.1 - i * 0.017, 0.65), { k: 0.04, mirror: true });
-  });
-  // Sừng lưỡi liềm trước mắt
-  S.mat = MAT.horn;
-  // ngà dài: chân cắm trong lợi hàm trên, thò ra dưới khoé môi, cong ra ngoài rồi vút lên trước mắt, chóp ngả ra sau
-  const C = curvePts([[0.55, -0.8, 0.3], [0.56, -0.92, 0.5], [0.72, -0.82, 0.74], [0.9, -0.2, 0.84], [0.9, 0.7, 0.8], [0.72, 1.55, 0.78], [0.42, 2.2, 0.85]], 64);
-  S.chain(C, t => 0.17 * (1 - t) ** 0.8 + 0.015, { k: 0.03, mirror: true });
-  // gai sau đầu chĩa ngược ra sau
-  S.mat = MAT.crest;
-  for (const [p0, p1, p2, r] of [
-    [[-0.45, 0.6, 0.32], [-0.95, 1.2, 0.42], [-1.55, 1.75, 0.5], 0.13],
-    [[-0.85, 0.45, 0.42], [-1.4, 0.85, 0.52], [-2.0, 1.25, 0.6], 0.1],
-  ]) S.chain(curvePts([p0, p1, p2], 24), cone(r, 0.8), { k: 0.06, mirror: true });
+  // Nanh cong về phía trước.
+  S.chain(curvePts([[0.72,-0.74,0.38],[0.78,-1.03,0.53],[0.96,-1.25,0.603],[1.17,-1.32,0.64]]),
+    cone(0.15,0.78), { k:0.035, mirror:true });
 
   // Tai vây có gân
-  S.mat = MAT.crest;
   const P0 = [-0.85, 0.3];
   const EA = frame(V(P0[0], P0[1], zAt(...P0) - 0.25), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), 0.45));
   const L = (x, y) => [x - P0[0], y - P0[1]];
@@ -213,39 +203,38 @@ export function carveHead() {
     S.chain(pts, t => 0.032 * (1 - t * 0.6), { k: 0.02, mirror: true });
   }
 
-  // Rãnh xoáy trên các bầu mũi
-  BULBS.forEach((b, k) => {
-    const d0 = V(0.35, 0.1, 1).normalize(), pts = [];
-    for (let i = 0; i <= 50; i++) {
-      const th = i / 50 * Math.PI * 2.6 + k, rho = 0.72 * (1 - i / 58);
-      const d = d0.clone().add(V(Math.cos(th) * rho, Math.sin(th) * rho, 0)).normalize();
-      pts.push([b.c[0] + d.x * b.r, b.c[1] + d.y * b.r, d.z * b.z]);
-    }
-    S.chain(pts, t => b.r * 0.085 * (1 - t * 0.5), { sub: true, k: 0.015, mirror: true });
-  });
   return S;
 }
 
 // ---------- Râu dài + bờm (phần riêng để lưới của đầu khỏi phình to) ----------
-export function carveHair() {
+// Tạc riêng nửa bên phải. Hai bên râu và bờm không chạm mặt phẳng giữa.
+export function carveHair(cell = 0.016) {
+  // Giữ đầu râu đủ dày để các ô lưới thưa vẫn nối liền nhau.
+  const tip = Math.max(0.014, cell * 0.86);
   const S = new Sculpt();
-  S.mat = MAT.horn;
-  // râu rồng: mọc ở cánh mũi, vươn ra hai bên rồi uốn sóng về sau, mảnh dần
-  S.chain(curvePts([[1.7, -0.5, 0.36], [2.0, -0.55, 0.75], [1.85, -0.95, 1.25], [1.2, -1.2, 1.6], [0.4, -0.95, 1.85], [-0.4, -1.3, 2.0], [-1.0, -1.05, 2.15]], 90),
-    t => 0.065 * Math.pow(1 - t, 0.7) + 0.008, { k: 0.03, mirror: true });
-  // râu phụ ngắn hơn, ngay dưới
-  S.chain(curvePts([[1.55, -0.62, 0.4], [1.75, -0.85, 0.72], [1.4, -1.25, 1.0], [0.85, -1.5, 1.15], [0.45, -1.4, 1.3]], 60),
-    t => 0.045 * Math.pow(1 - t, 0.7) + 0.007, { k: 0.03, mirror: true });
-  // bờm: ba lớp lọn lửa toả ra sau từ gáy và má, lớp ngoài dài hơn
-  S.mat = MAT.crest;
-  const back = V(-1, -0.35, 0);
-  for (let row = 0; row < 3; row++) {
-    for (let i = 0; i < 5; i++) {
-      const a = -0.9 + i * 0.45, y = -0.7 + row * 0.42 + i * 0.05;
-      const b = V(-0.55 - row * 0.15, y, 0.5 * Math.cos(a * 0.4) + 0.12);
-      const dir = back.clone().add(V(0, -0.25 * i / 4, 0.35 + 0.1 * row)).normalize();
-      lock(S, b, dir, V(0, 1, 0.3).normalize(), 1.1 + row * 0.35 + (i % 2) * 0.2, 0.17 - row * 0.02, { mirror: true });
-    }
+  // Râu vươn khỏi mép mũi, mở khoảng trống trước nanh và viên ngọc.
+  S.chain(curvePts([[1.74,-0.45,0.405],[2.24,-0.385,0.652],[2.64,-0.826,0.795],
+    [2.38,-1.456,1.11],[1.39,-1.815,1.455],[0.35,-1.16,1.71],
+    [-0.51,-1.3,1.74],[-0.82,-1.66,1.655],[-0.59,-1.86,1.54],[-0.39,-1.685,1.5]], 105),
+    t => 0.062*(1-t)**0.76 + tip, { k:0.03 });
+  S.chain(curvePts([[1.59,-0.525,0.404],[1.71,-0.707,0.737],[1.47,-0.89,1.01],
+    [0.73,-0.841,1.25],[0.17,-1.03,1.37]], 48), t => 0.052*(1-t)**0.8 + tip, { k:0.035 });
+
+  // Bờm xoè quạt, mỗi dải có một đường sống nổi chạy dọc.
+  const locks = [
+    [[-0.35,0.46,0.38],[-0.91,0.76,0.37],[-1.38,1.34,0.34],[-2.09,1.52,0.27],[-2.44,1.95,0.21]],
+    [[-0.56,0.29,0.61],[-1.06,0.51,0.76],[-1.83,0.99,0.89],[-2.69,0.94,0.85],[-3.21,1.54,0.64]],
+    [[-0.62,0.035,0.74],[-1.27,-0.025,0.89],[-2.31,0.498,1.095],[-2.88,0.425,1.11],[-3.53,0.87,0.98]],
+    [[-0.684,-0.28,0.73],[-1.28,-0.479,0.97],[-2.02,-0.23,1.18],[-2.84,-0.09,1.24],[-3.23,-0.325,1.19]],
+    [[-0.665,-0.584,0.66],[-1.13,-0.926,0.87],[-1.86,-0.888,1.016],[-2.42,-0.593,1.106],[-2.96,-0.735,1.177]],
+    [[-0.69,-0.838,0.55],[-1.06,-1.253,0.68],[-1.53,-1.475,0.776],[-2.11,-1.309,0.863],[-2.37,-1.041,0.942]]
+  ];
+  for (const path of locks) {
+    const points = curvePts(path, 52);
+    const width = t => 0.245 * (1-t)**0.72 * (1 + 0.19*Math.sin(2*Math.PI*t)) + 0.007;
+    S.chain(points, width, { k:0.1 });
+    const rib = points.map(([x,y,z],i) => [x,y,z + width(i/(points.length-1))*0.97]);
+    S.chain(rib, spindle(0.048,0.7), { k:0.022 });
   }
   return S;
 }
@@ -256,31 +245,25 @@ export function carveJaw() {
   const S = new Sculpt();
   ellOp(S, [0.5, -1.08, 0], [1.08, 0.3, 0.58], 0);
   S.chain(curvePts([[0.0, -1.15, 0], [1.0, -1.3, 0], [1.6, -1.16, 0], [1.92, -0.88, 0]], 40), cone(0.26, 0.9), { k: 0.14 });
-  S.cut = MAT.mouth;
   ellOp(S, [0.55, -0.86, 0], [0.85, 0.1, 0.4], 0.04, 'sub');
-  S.cut = -1; S.mat = MAT.mouth;
   ellOp(S, [0.6, -0.93, 0], [0.62, 0.075, 0.26], 0.03);       // lưỡi
-  S.mat = MAT.skin;
   // môi dưới cuộn
   S.chain(Array.from({ length: 33 }, (_, i) => { const f = 0.06 + i / 32 * 1.85;
     return [0.85 + 0.76 * Math.cos(f), -0.9 - 0.04 * (1 - f / 1.9), 0.5 * Math.sin(f)]; }),
     t => 0.06 + 0.02 * Math.sin(Math.PI * t), { k: 0.05, mirror: true });
   teeth(S, 0.85, -0.93, 0.66, 0.38, 11, 1.8, 0.15, 0.048);
-  S.mat = MAT.tooth;   // nanh dưới lớn
   S.chain(curvePts([[0.55, -0.95, 0.36], [0.55, -0.8, 0.37], [0.58, -0.66, 0.36]], 12), cone(0.06), { k: 0.02, mirror: true });
   // râu cằm: các lọn uốn lửa rủ xuống dưới hàm, cong về phía cổ
-  S.mat = MAT.crest;
   [[1.25, 0.0, 0.62, 0.11], [1.0, 0.22, 0.55, 0.1], [0.72, 0.36, 0.5, 0.09], [0.42, 0.45, 0.42, 0.08], [1.1, -0.22, 0.58, 0.1], [0.82, -0.38, 0.5, 0.09]]
     .forEach(([x, z, L, r]) => lock(S, V(x, -1.3, z), V(-0.55, -1, z * 0.6).normalize(), V(-1, 0.2, 0), L, r));
-  S.mat = MAT.skin;
   return S;
 }
 
-// ---------- Cổ dựng đứng uốn chữ S (theo ảnh mẫu): bụng phía trước, vây răng cưa sau lưng ----------
+// ---------- Cổ dựng đứng uốn chữ S: bụng phía trước, vây răng cưa sau lưng ----------
 // Hướng lưng = (tg.y, −tg.x) theo tiếp tuyến đi từ đầu xuống đất, bụng ngược lại; không đổi phía dọc thân nên không bị xoắn.
-export const GROUND = -5.9;   // mặt đất (toạ độ cục bộ), cổ cắm xuống dưới mức này
+export const GROUND = -3.7;   // mặt đất (toạ độ cục bộ), cổ cắm xuống dưới mức này
 export const neckR = t => 0.64 - 0.12 * t;
-const NECK = new THREE.CatmullRomCurve3([V(-0.4, -0.55), V(-1.15, -1.25), V(-1.7, -2.3), V(-1.6, -3.4), V(-1.05, -4.4), V(-0.85, -5.4), V(-0.9, -6.4)]);
+const NECK = new THREE.CatmullRomCurve3([V(-0.4, -0.55), V(-1.18,-1.28), V(-1.57,-2.04), V(-1.37,-2.85), V(-0.95,-3.55), V(-0.92,-4.1)]);
 const backOf = tg => V(tg.y, -tg.x, 0);
 // Bảng tra điểm/tiếp tuyến theo độ dài cung, để tính toạ độ vảy (u dọc thân, góc a quanh thân) cho từng ô lưới
 const NL = 400, NECK_P = [], NECK_T = [];
@@ -289,7 +272,7 @@ const NECK_LEN = NECK.getLength();
 const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
 const fract = x => x - Math.floor(x);
 const BELLY_A = 2.05;   // |góc| lớn hơn mức này (tính từ sống lưng) là bụng
-// Vảy cổ: trả về { h: độ nổi, tint: 0..1 (mép sau vảy ngả đỏ), belly }
+// Độ nổi của vảy cổ và tấm bụng
 function neckScale(x, y, z, t) {
   const f = Math.min(Math.max(t, 0), 1) * NL, i = Math.min(f | 0, NL - 1), w = f - i;
   const p = NECK_P[i].clone().lerp(NECK_P[i + 1], w), tg = NECK_T[i].clone().lerp(NECK_T[i + 1], w).normalize();
@@ -305,31 +288,29 @@ function neckScale(x, y, z, t) {
   hs *= 0.55 + 0.45 * sstep(0, 0.1, 1 - Math.max(fa, fb));    // bo tròn mép sau cho khỏi răng cưa
   // tấm bụng nằm ngang, mép dưới chờm lên tấm sau
   const fp = fract(u / 0.24), hp = 0.045 * Math.pow(fp, 1.2) * (0.5 + 0.5 * sstep(0, 0.08, 1 - fp)) * (1 - 0.6 * ((aa - Math.PI) / 1.1) ** 2);
-  return { h: hs * (1 - bw) + Math.max(hp, 0) * bw, tint: along * (1 - bw), belly: aa > BELLY_A };
+  return hs * (1 - bw) + Math.max(hp, 0) * bw;
 }
 export function carveNeck() {
   const S = new Sculpt();
   const curve = NECK;
-  S.mat = MAT.scale;
   S.chain(curve.getSpacedPoints(90).map(A), neckR, { k: 0, track: true });
-  S.displace((x, y, z, t) => neckScale(x, y, z, t).h, [-3, -7, -1, 0.5, 0, 1], 0.1);
+  S.displace(neckScale, [-2.5, -4.85, -0.8, 0.5, 0.25, 0.8], 0.1);
   // gờ sống liền
   const ridge = [];
   for (let i = 0; i <= 70; i++) {
     const t = 0.03 + i / 70 * 0.85, p = curve.getPointAt(t);
     ridge.push(A(p.clone().addScaledVector(backOf(curve.getTangentAt(t)), neckR(t) * 1.0)));
   }
-  S.mat = MAT.crest;
   S.chain(ridge, 0.07, { k: 0.05 });
   // vây lưng: màng mỏng căng giữa các nan gai, mép lượn sóng; cổ nằm trong mặt z = 0 nên vẽ màng bằng đa giác 2D
-  const N = 24, base = [], tips = [], vals = [];
+  const N = 14, base = [], tips = [], vals = [];
   for (let i = 0; i < N; i++) {
-    const t = 0.04 + i * 0.034, p = curve.getPointAt(t), tg = curve.getTangentAt(t), back = backOf(tg), r = neckR(t);
+    const t = 0.04 + i * 0.055, p = curve.getPointAt(t), tg = curve.getTangentAt(t), back = backOf(tg), r = neckR(t);
     const h = (1.0 - t * 0.45) * (0.85 + 0.15 * Math.sin(i * 1.7));
     const b = p.clone().addScaledVector(back, r * 0.55);
     const tip = p.clone().addScaledVector(back, r + h).addScaledVector(tg, -h * 0.45);
     base.push(b); tips.push({ b, tip, tg, back });
-    if (i) { const pv = tips[i - 1].tip.clone().lerp(tip, 0.5), q = p.clone().lerp(curve.getPointAt(t - 0.017), 0.5);
+    if (i) { const pv = tips[i - 1].tip.clone().lerp(tip, 0.5), q = p.clone().lerp(curve.getPointAt(t - 0.0275), 0.5);
       vals.push(q.addScaledVector(back, r + h * 0.58).addScaledVector(tg, -h * 0.25).lerp(pv, 0.1)); }
   }
   const poly = base.map(v => [v.x, v.y]);
@@ -350,7 +331,6 @@ const TAIL = new THREE.CatmullRomCurve3([V(1.0, -6.4, -0.9), V(1.3, -5.3, -0.95)
 export function carveTail() {
   const S = new Sculpt();
   S.chain(TAIL.getSpacedPoints(50).map(A), t => 0.36 * (1 - t) ** 0.6 + 0.04, { k: 0 });
-  S.mat = MAT.crest;
   // vây lửa: các lưỡi cong toả ra từ chóp đuôi, ngả lên và ra sau
   [[0.0, 1.05, 0.0], [0.3, 0.95, 0.1], [-0.35, 0.9, -0.1], [0.62, 0.7, 0.15], [0.85, 0.35, 0.1]].forEach(([dx, dy, dz], i) => {
     const b = TAIL.getPointAt(0.72 + i * 0.05);
@@ -368,30 +348,10 @@ export function carveTail() {
   return S;
 }
 
-// Bụng + ngả màu: cổ tính lại toạ độ vảy cho từng đỉnh (kênh màu 1 = tint), hàm dưới lấy mặt quay xuống làm bụng
-function markBelly(m, part) {
-  const P = m.position, N = m.normal, M = m.mat, C = m.color;
-  const q = V();
-  for (let i = 0; i < M.length; i++) {
-    if (M[i] !== MAT.skin && M[i] !== MAT.scale) continue;
-    if (part === 'neck') {
-      q.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
-      let bi = 0, bd = 1e9;
-      for (let j = 0; j <= NL; j += 2) { const dd = NECK_P[j].distanceToSquared(q); if (dd < bd) { bd = dd; bi = j; } }
-      const t = bi / NL;
-      if (Math.sqrt(bd) > neckR(t) * 1.3) continue;
-      const s = neckScale(q.x, q.y, q.z, t);
-      if (s.belly) M[i] = MAT.belly; else C[i * 3 + 1] = s.tint;
-    } else if (-N[i * 3 + 1] > 0.55) M[i] = MAT.belly;
-  }
-  return m;
-}
-
-// Tạc một phần, trả về mảng số (position, normal, color = AO, mat = số hiệu chất liệu, index)
 export function buildPart(part, cell) {
   if (part === 'head') return carveHead().build(cell).mesh();
-  if (part === 'jaw') return markBelly(carveJaw().build(cell).mesh(), 'jaw');
-  if (part === 'hair') return carveHair().build(cell).mesh();
+  if (part === 'jaw') return carveJaw().build(cell).mesh();
+  if (part === 'hair') return carveHair(cell).build(cell).mesh();
   if (part === 'tail') return carveTail().build(cell * 1.2).mesh();
-  return markBelly(carveNeck().build(cell).mesh(), 'neck');
+  return carveNeck().build(cell).mesh();
 }

@@ -52,21 +52,18 @@ export function local(e, f) {
 }
 
 // ---------- Bộ tạc ----------
-// Chất liệu: mỗi thao tác mang số hiệu mat (S.mat lúc thêm). Khối đắp nào trội ở ô nào thì ô đó mang mat của nó;
-// khối khoét chỉ đổi mat khi có S.cut (vd. lòng miệng), còn rãnh trang trí giữ mat của bề mặt.
-export const MAT = { skin: 0, crest: 1, horn: 2, tooth: 3, eye: 4, iris: 5, pupil: 6, mouth: 7, belly: 8, scale: 9 };
 export class Sculpt {
-  constructor() { this.ops = []; this.mat = MAT.skin; this.cut = -1; }
+  constructor() { this.ops = []; }
   // bb = [x0, y0, z0, x1, y1, z1]; k = độ hoà mềm; mirror = nhân đôi đối xứng qua mặt z = 0
-  add(dist, bb, k = 0, mirror = false) { this.ops.push({ dist, bb, k, sub: false, mirror, mat: this.mat }); return this; }
-  sub(dist, bb, k = 0, mirror = false) { this.ops.push({ dist, bb, k, sub: true, mirror, mat: this.cut }); return this; }
+  add(dist, bb, k = 0, mirror = false) { this.ops.push({ dist, bb, k, sub: false, mirror }); return this; }
+  sub(dist, bb, k = 0, mirror = false) { this.ops.push({ dist, bb, k, sub: true, mirror }); return this; }
   // Chuỗi nón tròn nối các điểm; rad là số, mảng hoặc hàm r(t)
   chain(pts, rad, { k = 0, sub = false, mirror = false, track = false } = {}) {
     const n = pts.length;
     const rads = pts.map((_, i) => typeof rad === 'function' ? rad(i / (n - 1)) : Array.isArray(rad) ? rad[i] : rad);
     const bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
     pts.forEach((p, i) => { for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], p[a] - rads[i]); bb[a + 3] = Math.max(bb[a + 3], p[a] + rads[i]); } });
-    this.ops.push({ pts, rads, bb, k, sub, mirror, track, mat: sub ? this.cut : this.mat });
+    this.ops.push({ pts, rads, bb, k, sub, mirror, track });
     return this;
   }
   // Đắp nổi bề mặt: f -= fn(x, y, z, t) trong dải |f| < band quanh mặt; t = tham số dọc chain có track gần nhất
@@ -86,6 +83,8 @@ export class Sculpt {
       G.run(o, 1);
       if (o.mirror) G.run(o, -1);
     }
+    // Giải phóng lưới tạm trước khi tạo chỉ mục Surface Nets.
+    G.tmp = G.T = null;
     return G;
   }
 }
@@ -97,7 +96,6 @@ export class Grid {
     this.ny = Math.ceil((hi[1] - lo[1]) / cell) + 1;
     this.nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
     this.f = new Float32Array(this.nx * this.ny * this.nz).fill(FAR);
-    this.m = new Uint8Array(this.f.length);
   }
   range(bb, m) {
     const { lo, cell, nx, ny, nz } = this;
@@ -121,22 +119,31 @@ export class Grid {
     if (o.pts) {
       const pts = zs > 0 ? o.pts : o.pts.map(p => [p[0], p[1], -p[2]]);
       const tmp = this.tmp ||= new Float32Array(f.length);
-      const tt = o.track ? (this.tt ||= new Float32Array(f.length)) : null;
-      if (tt) this.T ||= new Float32Array(f.length);
+      const tt = o.track ? (this.T ||= new Float32Array(f.length)) : null;
       for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) tmp.fill(FAR, i0 + nx * (j + ny * k), i1 + 1 + nx * (j + ny * k));
       for (let s = 0; s < pts.length - 1; s++) {
         const a = pts[s], b = pts[s + 1], ra = o.rads[s], rb = o.rads[s + 1], R = Math.max(ra, rb);
         const sb = this.range([Math.min(a[0], b[0]) - R, Math.min(a[1], b[1]) - R, Math.min(a[2], b[2]) - R,
                                Math.max(a[0], b[0]) + R, Math.max(a[1], b[1]) + R, Math.max(a[2], b[2]) + R], m);
         const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], bl = bx * bx + by * by + bz * bz || 1e-9;
+        // Bán kính thay đổi dọc đoạn. Dịch điểm chiếu về đầu lớn để mặt vuốt thon không gợn.
+        const dr = rb - ra;
+        const shift = Math.abs(dr) < 1e-9 ? 0 : dr / Math.sqrt(Math.max(1e-20, bl * (bl - dr * dr)));
         for (let k = sb[2]; k <= sb[5]; k++) {
           const z = lo[2] + k * cell, pz = z - a[2];
           for (let j = sb[1]; j <= sb[4]; j++) {
             const y = lo[1] + j * cell, py = y - a[1], row = nx * (j + ny * k);
             for (let i = sb[0]; i <= sb[3]; i++) {
               const px = lo[0] + i * cell - a[0];
-              const h = clamp((px * bx + py * by + pz * bz) / bl, 0, 1);
-              const d = Math.hypot(px - bx * h, py - by * h, pz - bz * h) - (ra + (rb - ra) * h);
+              const dot = px * bx + py * by + pz * bz;
+              let h = dot / bl;
+              if (shift) {
+                const radial2 = Math.max(0, px * px + py * py + pz * pz - dot * h);
+                h = dr * dr >= bl ? (dr > 0 ? 1 : 0) : h + shift * Math.sqrt(radial2);
+              }
+              h = clamp(h, 0, 1);
+              const dx = px - bx*h, dy = py - by*h, dz = pz - bz*h;
+              const d = Math.sqrt(dx*dx + dy*dy + dz*dz) - (ra + dr*h);
               if (d < tmp[row + i]) { tmp[row + i] = d; if (tt) tt[row + i] = (s + h) / (pts.length - 1); }
             }
           }
@@ -152,8 +159,6 @@ export class Grid {
         for (let i = i0; i <= i1; i++) {
           const idx = row + i;
           const d = src ? src(idx) : dist(lo[0] + i * cell, y, z);
-          if (o.sub ? (o.mat >= 0 && -d > f[idx]) : d < f[idx]) this.m[idx] = o.mat;
-          if (o.track) this.T[idx] = this.tt[idx];
           f[idx] = o.sub ? -smin(-f[idx], d, o.k) : smin(f[idx], d, o.k);
         }
       }
@@ -173,23 +178,26 @@ export class Grid {
 
   // Surface Nets: mỗi ô cắt mặt có một đỉnh, mỗi cạnh cắt mặt sinh một tứ giác
   mesh() {
-    const { lo, cell, nx, ny, nz, f, m } = this;
+    const { lo, cell, nx, ny, nz, f } = this;
     const cx = nx - 1, cy = ny - 1, cz = nz - 1;
-    const vid = new Int32Array(cx * cy * cz).fill(-1);
-    const pos = [], idx = [], mat = [];
+    // Mỗi mặt chỉ nối các ô đã duyệt của hai lát z liên tiếp.
+    const vid = new Int32Array(cx * cy * 2);
+    const slot = (i, j, k) => i + cx * (j + cy * (k & 1));
+    const C = (i, j, k) => vid[slot(i, j, k)];
+    const quad = (a, b, c, d, flip) => { if (flip) idx.push(a, d, c, a, c, b); else idx.push(a, b, c, a, c, d); };
+    const pos = [], idx = [];
     const off = [0, 1, nx, nx + 1, nx * ny, nx * ny + 1, nx * ny + nx, nx * ny + nx + 1];
     const v = new Float32Array(8);
     const EDGES = [];
     for (let a = 0; a < 8; a++) for (let b = 0; b < 3; b++) { const c = a | (1 << b); if (c !== a) EDGES.push([a, c, b]); }
     for (let k = 0; k < cz; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) {
       const base = i + nx * (j + ny * k);
-      let mask = 0, mc = 0, best = -1e9;
+      let mask = 0;
       for (let c = 0; c < 8; c++) {
         v[c] = f[base + off[c]];
-        if (v[c] < 0) { mask |= 1 << c; if (v[c] > best) { best = v[c]; mc = m[base + off[c]]; } }   // góc trong gần mặt nhất
+        if (v[c] < 0) mask |= 1 << c;
       }
       if (mask === 0 || mask === 255) continue;
-      mat.push(mc);
       let sx = 0, sy = 0, sz = 0, n = 0;
       for (const [a, b, ax] of EDGES) {
         if (((mask >> a) & 1) === ((mask >> b) & 1)) continue;
@@ -198,20 +206,15 @@ export class Grid {
         if (ax === 0) px += t; else if (ax === 1) py += t; else pz += t;
         sx += px; sy += py; sz += pz; n++;
       }
-      vid[i + cx * (j + cy * k)] = pos.length / 3;
+      vid[slot(i, j, k)] = pos.length / 3;
       pos.push(lo[0] + (i + sx / n) * cell, lo[1] + (j + sy / n) * cell, lo[2] + (k + sz / n) * cell);
-    }
-    const C = (i, j, k) => vid[i + cx * (j + cy * k)];
-    const quad = (a, b, c, d, flip) => { if (flip) idx.push(a, d, c, a, c, b); else idx.push(a, b, c, a, c, d); };
-    for (let k = 0; k < cz; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) {
-      if (C(i, j, k) < 0) continue;
-      const p = i + nx * (j + ny * k), in0 = f[p] < 0;
+      const p = base, in0 = v[0] < 0;
       if (j > 0 && k > 0 && in0 !== (f[p + 1] < 0)) quad(C(i, j - 1, k - 1), C(i, j, k - 1), C(i, j, k), C(i, j - 1, k), !in0);
       if (i > 0 && k > 0 && in0 !== (f[p + nx] < 0)) quad(C(i - 1, j, k - 1), C(i - 1, j, k), C(i, j, k), C(i, j, k - 1), !in0);
       if (i > 0 && j > 0 && in0 !== (f[p + nx * ny] < 0)) quad(C(i - 1, j - 1, k), C(i, j - 1, k), C(i, j, k), C(i - 1, j, k), !in0);
     }
     // Pháp tuyến từ gradient, AO từ khoảng cách dọc pháp tuyến (hốc sâu thì tối)
-    const nv = pos.length / 3, nor = new Float32Array(nv * 3), ao = new Float32Array(nv * 3), h = cell;
+    const nv = pos.length / 3, nor = new Float32Array(nv * 3), ao = new Uint8Array(nv * 3), h = cell;
     const STEPS = [[0.03, 0.4], [0.07, 0.3], [0.15, 0.2], [0.3, 0.1]];
     for (let q = 0; q < nv; q++) {
       const x = pos[q * 3], y = pos[q * 3 + 1], z = pos[q * 3 + 2];
@@ -222,9 +225,9 @@ export class Grid {
       nor[q * 3] = gx; nor[q * 3 + 1] = gy; nor[q * 3 + 2] = gz;
       let occ = 0;
       for (const [s, w] of STEPS) occ += w * clamp((s - this.sample(x + gx * s, y + gy * s, z + gz * s)) / s, 0, 1);
-      const a = clamp(1 - 1.1 * occ, 0.3, 1);
-      ao[q * 3] = a;   // kênh 0: AO; kênh 1: độ ngả màu (carve.js tự đặt), kênh 2 bỏ trống
+      const a = Math.round(255 * clamp(1 - 1.32 * occ, 0.08, 1));
+      ao[q * 3] = ao[q * 3 + 1] = ao[q * 3 + 2] = a;
     }
-    return { position: new Float32Array(pos), normal: nor, color: ao, mat: new Uint8Array(mat), index: new Uint32Array(idx) };
+    return { position: new Float32Array(pos), normal: nor, color: ao, index: new Uint32Array(idx) };
   }
 }

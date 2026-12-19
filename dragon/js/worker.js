@@ -3,5 +3,5 @@ import { buildPart } from './carve.js';
 
 onmessage = (e) => {
   const m = buildPart(e.data.part, e.data.cell);
-  postMessage(m, [m.position.buffer, m.normal.buffer, m.color.buffer, m.mat.buffer, m.index.buffer]);
+  postMessage(m, [m.position.buffer, m.normal.buffer, m.color.buffer, m.index.buffer]);
 };
